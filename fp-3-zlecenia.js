@@ -1,5 +1,5 @@
-// FotoPlaner 1.26 — fp-3-zlecenia.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.26'});
+// FotoPlaner 1.27 — fp-3-zlecenia.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.27'});
 // ══ ADD/EDIT MODAL ════════════════════════════════════════════════════════
 let editingId=null,selCat=null,selStatus=null,selPkg=null;
 let formTasks=[];                // [{id,label,done}] — pełna lista zadań w formularzu
@@ -1013,6 +1013,8 @@ function getUpcoming(days=7){
     if((Number(z.deposit)||0)>0&&z.depositPaid===false&&od&&Date.now()-od>=7*864e5)
       results.push({...z,_alertDate:t,_alertType:'zadatek',_dni:Math.floor((Date.now()-od)/864e5)});
   });
+  try{const yy=new Date().getFullYear(),hid=finTaxIn(yy).hidden||{};
+    finAdvice(yy).H.filter(h=>h.lvl==='alert'&&!hid[h.id]).forEach(h=>results.push({id:'',name:h.t.replace(/<[^>]+>/g,''),cat:'inne',_alertDate:t,_alertType:'podatek'}));}catch(e){}
   return results.sort((a,b)=>a._alertDate.localeCompare(b._alertDate));
 }
 function updateNotifBadge(){const u=getUpcoming(7);const b=document.getElementById('notif-badge');if(u.length){b.textContent=u.length;b.style.display='';}else b.style.display='none';}
@@ -1023,7 +1025,8 @@ function renderNotifList(){
   if(!upcoming.length){list.innerHTML='<div class="notif-empty">Brak terminów w ciągu 14 dni</div>';return;}
   list.innerHTML=upcoming.map(z=>{
     const diff=daysUntil(z._alertDate);
-    const zad=z._alertType==='zadatek';
+    const zad=z._alertType==='zadatek',pod=z._alertType==='podatek';
+    if(pod)return `<div class="notif-item" onclick="setMainView('dashboard');toggleNotifDropdown()"><div class="notif-dot" style="background:#f87171"></div><div class="notif-info"><div class="notif-name">${esc(z.name)}</div><div class="notif-when">🧭 Finanse — zobacz Dashboard</div></div></div>`;
     const when=zad?`${z._dni} dni`:diff===0?'Dziś! 🔴':diff===1?'Jutro 🟠':`Za ${diff} dni`;
     const urgColor=zad?'#fbbf24':diff===0?'#ff4444':diff<=2?'#ff7a2f':'#4ade80';
     const typeLabel=zad?`💳 Zadatek nieopłacony (${Number(z.deposit).toLocaleString('pl')} zł)`:z._alertType==='dostawa'?'📦 Termin oddania':z._alertType==='sesjaDod'?`${z._sesIcon||'📸'} Sesja dodatkowa`:'📅 Sesja/ślub';
@@ -1049,6 +1052,7 @@ function fireNotifications(){
     if(shown[key])return;
     const diff=daysUntil(z._alertDate);
     const when=diff===0?'Dziś!':diff===1?'Jutro':`Za ${diff} dni`;
+    if(z._alertType==='podatek'){new Notification('📷 FotoPlaner — finanse',{body:z.name,tag:'pod'+z.name+today});shown[key]=true;return;}
     const type=z._alertType==='dostawa'?'📦 Termin oddania':z._alertType==='sesjaDod'?'📸 Sesja dodatkowa':z._alertType==='zadatek'?'💳 Zadatek nieopłacony':'📅 Sesja';
     new Notification(`📷 ${z.name}`,{body:z._alertType==='zadatek'?`${type} od ${z._dni} dni (${Number(z.deposit).toLocaleString('pl')} zł)`:`${type} — ${when}`,tag:z.id+z._alertType+z._alertDate});
     shown[key]=true;

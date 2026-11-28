@@ -1,5 +1,5 @@
-// FotoPlaner 1.26 — fp-2-widoki.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.26'});
+// FotoPlaner 1.27 — fp-2-widoki.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.27'});
 // ══ MAIN VIEW SWITCHING ════════════════════════════════════════════════════
 let mainView = 'planer';
 function setMainView(v) {
@@ -1054,7 +1054,8 @@ function finTaxCalc(y){
     // Etat i kwotę zmniejszającą (PIT-2) rozlicza pracodawca, więc działalność dopłaca różnicę:
     // podatek od (etat + działalność) − podatek od samego etatu. Bez kwoty z etatu = 12% od dochodu.
     // Składki społeczne z etatu, jeśli nie wpisane: szacunek 13,71% brutto.
-    const uopP=N(T.uopP);
+    const um=T.uopM||{},ent=Object.keys(um).filter(m=>N(um[m])>0),sE=ent.reduce((s,m)=>s+N(um[m]),0);
+    const uopP=ent.length?sE+sE/ent.length*(12-ent.length):N(T.uopP);
     const uop=uopP?Math.max(0,uopP-(N(T.uopK)||3000)-(N(T.uopS)||uopP*0.1371)):0;
     const dgN=Math.max(0,dg-N(T.dgSpol));
     const brutto=uopP?pitSkala(uop+dgN)-pitSkala(uop):Math.round(dgN*PIT_SKALA.niz);
@@ -1117,7 +1118,8 @@ function renderFinTax(){
     </div>
     ${T.tryb==='szybki'?`<div class="fin-sec">Etat</div>
     <div class="fin-grid">
-      ${finField(T,'uopP','Kwota z umowy o pracę (brutto, rocznie)','PIT-11 poz. 29 albo suma brutto z pasków — do sprawdzenia progu 120 000 zł')}
+      ${Object.keys(T.uopM||{}).length?`<div class="fin-f"><label>Kwota z umowy o pracę (brutto, rocznie)</label><div class="fin-ro">${finZl0(finProj(y).uopBr)}</div><div class="fin-hint">z miesięcy wpisanych w „Prognozie” wyżej</div></div>`
+        :finField(T,'uopP','Kwota z umowy o pracę (brutto, rocznie)','PIT-11 poz. 29 albo suma brutto z pasków — albo wpisuj miesiące w „Prognozie” wyżej')}
     </div>`:''}
     ${_finPlan.y===y&&_finPlan.poza>0?`<label class="fin-chk"><input type="checkbox" data-fk="plan" ${T.plan?'checked':''} onchange="finTaxSet(this)"> Licz też od wpłat z planera, których nie ma w KPiR (+${finZl0(_finPlan.poza)})</label>`:''}
     ${T.tryb==='pelny'?`
@@ -1159,6 +1161,131 @@ function renderFinTaxResult(){
   ${r.tryb==='pelny'&&r.osobno!==null&&Math.abs(r.osobno-r.podatek)>=10?`<div class="fin-hint">Osobne rozliczenie: ${finZl0(r.osobno)} podatku (${r.osobno>r.podatek?'wspólne korzystniejsze o '+finZl0(r.osobno-r.podatek):'osobno korzystniej o '+finZl0(r.podatek-r.osobno)}).</div>`:''}
   ${r.tryb==='pelny'&&r.dzieckoLimit&&Number(finTaxIn(y).ulgi)>0?'<div class="fin-hint">Uwaga: przy jednym dziecku ulga przysługuje tylko przy dochodzie małżonków do 112 000 zł.</div>':''}
   ${zdrow}`;
+}
+
+
+// ── PROGNOZA I PODPOWIEDZI PODATKOWE ──
+// Parametry na dany rok. Na kolejny rok trzeba je sprawdzić i dopisać — do tego czasu
+// aplikacja używa ostatnich znanych i pokazuje ostrzeżenie.
+const TAXP={2026:{prog:120000,niz:0.12,wyz:0.32,zmn:3600,kup:3000,spol:0.1371,vat:240000,kasa:20000,
+  dz1lim:112000,ulgaDz:[1112.04,1112.04,2000.04,2700],amort:10000,lin:0.19,rycz:0.15}};
+function taxP(y){ if(TAXP[y])return TAXP[y]; const ks=Object.keys(TAXP).map(Number).sort((a,b)=>a-b); return TAXP[ks.filter(k=>k<=y).pop()||ks[0]]; }
+const MIES_DOP=['stycznia','lutego','marca','kwietnia','maja','czerwca','lipca','sierpnia','września','października','listopada','grudnia'];
+function finProj(y){
+  const P=taxP(y),T=finTaxIn(y),k=finKpir(y),N=v=>Number(v)||0;
+  const lastM=k?Math.max(...k.ms):0, R=12-lastM;
+  const poza=(T.plan&&_finPlan.y===y)?_finPlan.poza:0;
+  const dgYtd=(k?k.sumD:0)+poza, przYtd=(k?k.sumP:0)+poza;
+  // reszta roku: należności z planera za zlecenia w kolejnych miesiącach, koszty = średnia miesięczna
+  let rev=0;
+  if(R>0)zlecenia.forEach(z=>{if(!z.date||!z.date.startsWith(y+''))return;if(Number(z.date.slice(5,7))>lastM)rev+=zDueAmount(z);});
+  const avgW=k&&k.ms.length?k.sumW/k.ms.length:0, cost=avgW*R;
+  const dgProj=dgYtd+rev-cost, przProj=przYtd+rev;
+  // etat: wpisane miesiące + średnia na pozostałe (albo kwota roczna)
+  const um=T.uopM||{};const ent=Object.keys(um).map(Number).filter(m=>N(um[m])>0);
+  const sumE=ent.reduce((s,m)=>s+N(um[m]),0);
+  const uopBr=ent.length?sumE+sumE/ent.length*(12-ent.length):N(T.uopP);
+  const doch=br=>br>0?Math.max(0,br-P.kup-br*P.spol):0;
+  const uop=doch(uopBr), zonaAll=doch(N(T.zonaRok)), zona=T.wsp?zonaAll:0;
+  const taxDG=dg=>{const d=Math.max(0,dg-N(T.dgSpol));return T.wsp?2*pitSkala((uop+d+zona)/2)-2*pitSkala((uop+zona)/2):pitSkala(uop+d)-pitSkala(uop);};
+  const base=dg=>T.wsp?(uop+Math.max(0,dg)+zona)/2:uop+Math.max(0,dg);
+  const lastD=k&&lastM?k.r(lastM).d:0;
+  return {P,T,k,lastM,R,poza,dgYtd,przYtd,rev,cost,avgW,dgProj,przProj,uopBr,uopEnt:ent.length,uopSrc:ent.length?'mies':(N(T.uopP)?'rok':''),uop,zona,zonaAll,
+    taxYtd:taxDG(dgYtd),taxProj:taxDG(dgProj),baseYtd:base(dgYtd),baseProj:base(dgProj),
+    osobno:pitSkala(uop+Math.max(0,dgProj))-pitSkala(uop),A:uop+Math.max(0,dgProj),lastD,
+    rate:base(dgYtd)>P.prog?P.wyz:P.niz,rateProj:base(dgProj)>P.prog?P.wyz:P.niz};
+}
+function finAdvice(y){
+  const f=finProj(y),P=f.P,T=f.T,H=[],kw=n=>Math.round(n).toLocaleString('pl')+' zł',N=v=>Number(v)||0;
+  const nowM=new Date().getFullYear()===y?new Date().getMonth()+1:(y<new Date().getFullYear()?13:0);
+  if(!TAXP[y])H.push({id:'param',lvl:'alert',t:`Parametry podatkowe na ${y} nie są uzupełnione`,d:`Aplikacja liczy według progów z ${Object.keys(TAXP).pop()}. Sprawdź progi, limity i stawki na ${y} (np. poproś Claude o aktualizację tabeli parametrów).`});
+  if(!f.k)return {f,H};
+  // 1. próg 32%
+  const ratio=f.baseProj/P.prog, zost=P.prog-f.baseProj;
+  if(ratio>=1)H.push({id:'prog',lvl:'alert',t:'Prognoza: przekroczysz próg 32%',d:`Dochód ${T.wsp?'(połowa wspólnego) ':''}na koniec roku ok. ${kw(f.baseProj)} — o ${kw(-zost)} ponad próg ${kw(P.prog)}. Nadwyżka zapłaci 32% zamiast 12%. Co możesz zrobić: koszty potrzebne firmie przed 31.12, ${T.wsp?'':'wspólne rozliczenie z żoną, '}ulgi.`});
+  else if(ratio>=0.85)H.push({id:'prog',lvl:'warn',t:`Zbliżasz się do progu 32% (${Math.round(ratio*100)}%)`,d:`Prognoza dochodu ${T.wsp?'(połowa wspólnego) ':''}na koniec roku: ${kw(f.baseProj)}. Do progu zostało ${kw(zost)}.`});
+  else H.push({id:'prog',lvl:'ok',t:'Próg 32% daleko',d:`Prognoza dochodu ${T.wsp?'(połowa wspólnego) ':''}: ${kw(f.baseProj)} — do progu ${kw(zost)} (${Math.round(ratio*100)}%).`});
+  // 2. wspólne rozliczenie
+  if(!T.wsp&&f.A>P.prog&&N(T.zonaRok)){const zz=Math.max(0,N(T.zonaRok)-P.kup-N(T.zonaRok)*P.spol);
+    const w=2*pitSkala((f.A+zz)/2),o=pitSkala(f.A)+pitSkala(zz);if(o-w>50)H.push({id:'wsp',lvl:'warn',t:'Wspólne rozliczenie się opłaci',d:`Przy prognozie dochodów wspólne rozliczenie z żoną obniża podatek o ok. ${kw(o-w)}.`});}
+  // 3. rezerwa
+  if(f.lastM){const dop=f.taxYtd-N(T.dgZal);
+    H.push({id:'rez',lvl:'info',t:`Rezerwa na podatek: ${kw(Math.max(0,dop))}`,
+      d:`Tyle podatku od działalności narosło do końca ${MIES_DOP[f.lastM-1]}${N(T.dgZal)?' (po odjęciu zapłaconych zaliczek)':''}.`+(f.lastD>0?` Z samego ${MIES_DOP[f.lastM-1]} odłóż ok. ${kw(f.lastD*f.rate)} (${Math.round(f.rate*100)}% dochodu miesiąca).`:'')+` Prognoza na cały rok: ${kw(f.taxProj)}.`});}
+  // 4. ulga na dzieci
+  const dz=N(T.dzieci);
+  if(dz>0){const suma=P.ulgaDz.slice(0,dz).reduce((s,v)=>s+v,0)+(dz>4?(dz-4)*P.ulgaDz[3]:0);
+    const doch=f.uop+Math.max(0,f.dgProj)+f.zonaAll;
+    if(dz===1&&doch>P.dz1lim)H.push({id:'dz',lvl:'info',t:'Ulga na dziecko nie przysługuje',d:`Przy jednym dziecku limit dochodu małżonków to ${kw(P.dz1lim)}, prognoza: ${kw(doch)}. Od drugiego dziecka limitu nie ma.`});
+    else{const wpis=N(T.ulgi);H.push({id:'dz',lvl:wpis>=suma-1?'ok':'warn',t:`Ulga na ${dz===1?'dziecko':'dzieci'}: ${kw(suma)}`,d:(dz===1?`Dochód małżonków (${kw(doch)}) mieści się w limicie ${kw(P.dz1lim)}. `:'')+(wpis>=suma-1?'Uwzględniona w szacunku podatku.':`Wpisz ${kw(suma)} w polu „Ulgi odliczane od podatku” niżej, żeby szacunek ją uwzględnił.`)});}}
+  // 5. koszty przed końcem roku
+  if(nowM>=10&&nowM<=12)H.push({id:'koszty',lvl:'info',t:'Zakupy na firmę przed 31 grudnia',d:`Jeśli i tak planujesz zakup (sprzęt, oprogramowanie, materiały), kupno w tym roku obniża podatek o ok. ${Math.round(f.rateProj*100)}% ceny — każde 1 000 zł kosztu to ok. ${kw(1000*f.rateProj)} mniej podatku. Sprzęt powyżej ${kw(P.amort)} netto się amortyzuje (koszt rozłożony na lata). Nie kupuj niczego tylko dla podatku.`});
+  // 6. wpływy spoza KPiR
+  if(_finPlan.y===y&&_finPlan.poza>0.5)H.push({id:'poza',lvl:'warn',t:`Wpływy spoza KPiR: ${kw(_finPlan.poza)}`,d:'Planer pokazuje więcej wpłat niż przychód w księdze. Sprawdź, czy wszystkie wpłaty (także zadatki od osób prywatnych) są zaewidencjonowane w inFakcie.'});
+  // 7. VAT
+  const vr=f.przProj/P.vat;
+  if(vr>=0.7)H.push({id:'vat',lvl:vr>=0.9?'alert':'warn',t:`Limit zwolnienia z VAT: ${Math.round(vr*100)}%`,d:`Prognoza sprzedaży: ${kw(f.przProj)} z limitu ${kw(P.vat)}. Po przekroczeniu trzeba się zarejestrować jako podatnik VAT.`});
+  // 8. kasa fiskalna (do sprawdzenia)
+  if(f.przYtd>P.kasa)H.push({id:'kasa',lvl:'info',t:'Kasa fiskalna — do sprawdzenia',d:`Sprzedaż przekroczyła ${kw(P.kasa)}. Kasa jest wymagana przy sprzedaży dla osób prywatnych powyżej tego limitu, chyba że masz zwolnienie (np. gdy klient płaci w całości przelewem, a z dokumentów wiadomo, czego płatność dotyczy). Wpłaty gotówką mogą liczyć się do limitu — potwierdź w inFakcie.`});
+  // 9. forma opodatkowania na kolejny rok
+  if(nowM>=11||nowM<=2&&nowM>0){
+    const skala=f.taxProj,lin=Math.max(0,f.dgProj)*P.lin,ry=f.przProj*P.rycz;
+    const best=Math.min(skala,lin,ry);
+    H.push({id:'forma',lvl:best<skala-200?'warn':'ok',t:`Forma opodatkowania na ${nowM>=11?y+1:y}`,
+      d:`Przy tegorocznych liczbach podatek od działalności: <b>skala ${kw(skala)}</b> · liniowy 19%: ${kw(lin)} · ryczałt 15% (usługi fotograficzne): ${kw(ry)}. `+
+        (best<skala-200?'Inna forma wychodzi taniej — porównaj z księgową (składka zdrowotna i ulgi różnią się między formami).':'Skala wychodzi najkorzystniej — zmiana nie ma sensu.')+` Zmiana formy: do 20 lutego.`});}
+  return {f,H};
+}
+function finAdvSet(el){
+  const y=dashYear;const T=finData.tax[y]=Object.assign({},FIN_TAX_DEF,finData.tax[y]||{});
+  const v=Number(String(el.value).replace(/\s/g,'').replace(',','.'))||0;
+  if(el.dataset.fm){T.uopM=Object.assign({},T.uopM||{});if(v)T.uopM[el.dataset.fm]=v;else delete T.uopM[el.dataset.fm];}
+  else T[el.dataset.fa]=el.type==='checkbox'?el.checked:v;
+  T.updatedAt=Date.now();
+  localStorage.setItem('foto_fin',JSON.stringify(finData));
+  clearTimeout(_finTaxT);_finTaxT=setTimeout(()=>saveFin(),1500);
+  renderFinAdviceOut();
+  if(el.dataset.fm||el.dataset.fa==='zonaRok')renderFinTax();else renderFinTaxResult();
+}
+function finHide(id,show){
+  const y=dashYear;const T=finData.tax[y]=Object.assign({},FIN_TAX_DEF,finData.tax[y]||{});
+  T.hidden=Object.assign({},T.hidden||{});if(show)T.hidden={};else T.hidden[id]=1;
+  T.updatedAt=Date.now();saveFin();renderFinAdviceOut();
+}
+function renderFinAdvice(){
+  const box=document.getElementById('fin-adv');if(!box)return;
+  const y=dashYear,T=finTaxIn(y),um=T.uopM||{};
+  box.innerHTML=`<div class="fin-head"><div class="chart-title" style="margin:0">🧭 Prognoza i podpowiedzi ${y}</div></div>
+    <div class="adv-in">
+      <div class="adv-uop"><label>Etat — brutto z paska (miesięcznie)</label>
+        <div class="adv-mies">${MONTHS_SHORT.map((m,i)=>`<div><span>${m}</span><input class="form-input" inputmode="decimal" data-fm="${i+1}" value="${um[i+1]?String(um[i+1]).replace('.',','):''}" placeholder="—" oninput="finAdvSet(this)"></div>`).join('')}</div>
+        <div class="fin-hint">Wystarczy brutto. Brakujące miesiące aplikacja uzupełni średnią z wpisanych.</div></div>
+      <div class="adv-side">
+        <div class="fin-f"><label>Żona — brutto rocznie (szacunek)</label><input class="form-input" inputmode="decimal" data-fa="zonaRok" value="${T.zonaRok?String(T.zonaRok).replace('.',','):''}" placeholder="0" oninput="finAdvSet(this)"></div>
+        <div class="fin-f"><label>Liczba dzieci (do ulgi)</label><input class="form-input" inputmode="numeric" data-fa="dzieci" value="${T.dzieci||''}" placeholder="0" oninput="finAdvSet(this)"></div>
+        <label class="fin-chk" style="margin:4px 0 0"><input type="checkbox" data-fa="wsp" ${T.wsp?'checked':''} onchange="finAdvSet(this);renderFinTax()"> Wspólne rozliczenie z żoną</label>
+      </div>
+    </div>
+    <div id="fin-adv-out"></div>`;
+  renderFinAdviceOut();
+}
+function renderFinAdviceOut(){
+  const el=document.getElementById('fin-adv-out');if(!el)return;
+  const y=dashYear,{f,H}=finAdvice(y),kw=n=>Math.round(n).toLocaleString('pl')+' zł',hid=finTaxIn(y).hidden||{};
+  const vis=H.filter(h=>!hid[h.id]),nh=H.length-vis.length;
+  const pr=Math.min(100,Math.round(f.baseProj/f.P.prog*100)),prY=Math.min(100,Math.round(f.baseYtd/f.P.prog*100));
+  el.innerHTML=(f.k?`<div class="adv-proj">
+      <div class="adv-pt"><div><span>Etat (dochód)</span><b>${f.uop?kw(f.uop):'—'}</b><small>${f.uopSrc==='mies'?`brutto ${kw(f.uopBr)} (${f.uopEnt} mies. + średnia)`:f.uopSrc==='rok'?`brutto ${kw(f.uopBr)} z pola rocznego`:'wpisz brutto z pasków'}</small></div>
+        <div><span>Działalność (dochód)</span><b>${kw(f.dgProj)}</b><small>${kw(f.dgYtd)} do ${MONTHS_SHORT[f.lastM-1].toLowerCase()}${f.R?` + ${kw(f.rev)} należności z planera − ${kw(f.cost)} kosztów (średnia)`:''}</small></div>
+        ${finTaxIn(y).wsp?`<div><span>Żona (dochód)</span><b>${f.zona?kw(f.zona):'—'}</b><small>${f.zona?'z szacunku rocznego':'wpisz brutto roczne'}</small></div>`:''}
+        <div><span>Podatek od działalności</span><b>${kw(f.taxProj)}</b><small>prognoza na koniec roku</small></div></div>
+      <div class="adv-bar"><div class="adv-bar-l">Próg 32% (${kw(f.P.prog)}${finTaxIn(y).wsp?', liczona połowa wspólnego dochodu':''})</div>
+        <div class="adv-track"><div class="adv-fill" style="width:${prY}%"></div><div class="adv-fill2" style="left:${prY}%;width:${Math.max(0,pr-prY)}%"></div><div class="adv-mark" style="left:85%"></div></div>
+        <div class="adv-bar-l" style="text-align:right">teraz ${prY}% · prognoza ${pr}%</div></div>
+    </div>`:'')+
+    `<div class="adv-list">${vis.map(h=>`<div class="adv-h ${h.lvl}"><div class="adv-ht">${h.t}<button class="adv-x" title="Ukryj na ten rok" onclick="finHide('${h.id}')">✕</button></div><div class="adv-hd">${h.d}</div></div>`).join('')||'<div class="fin-hint">Brak podpowiedzi.</div>'}</div>
+    ${nh?`<div class="fin-hint" style="margin-top:6px"><a href="#" onclick="finHide('',true);return false" style="color:var(--text2)">Pokaż ukryte (${nh})</a></div>`:''}
+    <div class="fin-note">Prognoza = dane z KPiR + należności z planera za kolejne miesiące − średnie koszty. Podpowiedzi to szacunki według parametrów ${Object.keys(TAXP).includes(y+'')?y:'z ostatniego roku'}, nie porada podatkowa.</div>`;
 }
 
 // ── karta w Dashboardzie ──
@@ -1231,7 +1358,9 @@ function renderFinance(yearZ){
       </div>
     </div>
   </div>
+  <div class="chart-card fin-card" id="fin-adv"></div>
   <div class="chart-card fin-card" id="fin-tax"></div>`;
+  renderFinAdvice();
   renderFinTax();
   if(window.Chart){
     let acc=0;const narD=k.ms.map(m=>(acc+=k.r(m).d));

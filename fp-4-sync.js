@@ -1,5 +1,5 @@
-// FotoPlaner 1.26 — fp-4-sync.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-4-sync.js',v:'1.26'});
+// FotoPlaner 1.27 — fp-4-sync.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-4-sync.js',v:'1.27'});
 // ══ GOOGLE DRIVE SYNC (#18) ════════════════════════════════════════════════
 let gdriveToken=null,gdriveFileId=null,tokenClient=null,pendingDriveAction=null;
 let tokenExpiresAt=0,tokenResolve=null,tokenRefreshInFlight=null,silentStart=false;

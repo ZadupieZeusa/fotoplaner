@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="FotoPlaner">
 <title>Fotograf Planer</title>
-<link rel="stylesheet" href="fp-style.css?v=1.26">
+<link rel="stylesheet" href="fp-style.css?v=1.27">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
 <!-- ── TOPBAR ── -->
 <div class="top-spacer"></div>
 <header class="topbar">
-  <div class="logo">📷 <span>Foto</span>Planer <small style="font-size:9px;font-weight:500;color:var(--text3);letter-spacing:0" title="Wersja pliku">v1.26</small></div>
+  <div class="logo">📷 <span>Foto</span>Planer <small style="font-size:9px;font-weight:500;color:var(--text3);letter-spacing:0" title="Wersja pliku">v1.27</small></div>
   <nav class="main-nav">
     <button class="mnav active" onclick="setMainView('planer')">📅 Planer</button>
     <button class="mnav" onclick="setMainView('timeline')">📊 Timeline</button>
@@ -348,15 +348,15 @@
   </div>
 </div>
 
-<script src="fp-1-dane.js?v=1.26"></script>
-<script src="fp-2-widoki.js?v=1.26"></script>
-<script src="fp-3-zlecenia.js?v=1.26"></script>
-<script src="fp-4-sync.js?v=1.26"></script>
-<script src="fp-5-oferty.js?v=1.26"></script>
-<script src="fp-6-start.js?v=1.26"></script>
+<script src="fp-1-dane.js?v=1.27"></script>
+<script src="fp-2-widoki.js?v=1.27"></script>
+<script src="fp-3-zlecenia.js?v=1.27"></script>
+<script src="fp-4-sync.js?v=1.27"></script>
+<script src="fp-5-oferty.js?v=1.27"></script>
+<script src="fp-6-start.js?v=1.27"></script>
 <script>
 // Kontrola: czy wgrane są wszystkie pliki aplikacji w tej samej wersji
-(function(){var need=['fp-1-dane.js', 'fp-2-widoki.js', 'fp-3-zlecenia.js', 'fp-4-sync.js', 'fp-5-oferty.js', 'fp-6-start.js'],v='1.26',got=window.FP_PARTS||[];
+(function(){var need=['fp-1-dane.js', 'fp-2-widoki.js', 'fp-3-zlecenia.js', 'fp-4-sync.js', 'fp-5-oferty.js', 'fp-6-start.js'],v='1.27',got=window.FP_PARTS||[];
 var bad=need.filter(function(f){return !got.some(function(x){return x.f===f&&x.v===v;});});
 if(bad.length){var d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99999;background:#111;color:#fff;font:15px/1.5 -apple-system,Helvetica,Arial;padding:30px';
 d.innerHTML='<b>FotoPlaner: brakuje plików albo są z innej wersji</b><br><br>Wgraj na GitHub wszystkie pliki z paczki (wersja '+v+'):<br>'+bad.join('<br>')+'<br><br>Potem zamknij i otwórz aplikację ponownie. Twoje dane są bezpieczne (w pamięci urządzenia i na Dysku Google).';
