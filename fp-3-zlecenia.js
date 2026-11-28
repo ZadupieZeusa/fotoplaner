@@ -1,5 +1,5 @@
-// FotoPlaner 1.25 — fp-3-zlecenia.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.25'});
+// FotoPlaner 1.26 — fp-3-zlecenia.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.26'});
 // ══ ADD/EDIT MODAL ════════════════════════════════════════════════════════
 let editingId=null,selCat=null,selStatus=null,selPkg=null;
 let formTasks=[];                // [{id,label,done}] — pełna lista zadań w formularzu
@@ -23,6 +23,9 @@ function openAddModal(defaultStatus){
   document.getElementById('custom-cat-group').style.display='none';
   document.getElementById('f-price').value='';
   document.getElementById('f-deposit').value='';
+  formPay={dep:false,rest:false};
+  document.getElementById('f-dep-date').value='';document.getElementById('f-rest-date').value='';
+  document.getElementById('f-sesja-narz-paid-date').value='';
   document.getElementById('f-pakiet').value='';
   document.getElementById('f-notes').value='';
   document.getElementById('btn-del').style.display='none';
@@ -51,6 +54,10 @@ function openEditModal(id){
   document.getElementById('custom-cat-group').style.display=z.cat==='inne'?'':'none';
   document.getElementById('f-price').value=z.price||'';
   document.getElementById('f-deposit').value=z.deposit||'';
+  formPay={dep:zDepPaid(z),rest:!!z.paid};
+  document.getElementById('f-dep-date').value=zDepPaid(z)?(z.depositDate||''):'';
+  document.getElementById('f-rest-date').value=z.paid?(z.paidDate||''):'';
+  document.getElementById('f-sesja-narz-paid-date').value=z.sesjaNarzPaid?(z.sesjaNarzPaidDate||''):'';
   document.getElementById('f-pakiet').value=z.pakiet||'';
   document.getElementById('f-notes').value=z.notes||'';
   document.getElementById('btn-del').style.display='';
@@ -170,11 +177,47 @@ function updateTotalNote(){
   formDodatki.filter(d=>Number(d.price)).forEach(d=>czesci.push(`${Number(d.price).toLocaleString('pl')} zł (${(d.name||'dodatek').trim()||'dodatek'})`));
   if(sn)czesci.push(`${sn.toLocaleString('pl')} zł (sesja narzeczeńska)`);
   el.textContent=czesci.length>1?`Razem: ${czesci.join(' + ')} = ${(p+dod+sn).toLocaleString('pl')} zł`:'';
+  renderPayForm();
 }
 
 // ── Terminy sesji (tylko wesela) ──
 let selSesjaNarzPaid=false;
-function toggleSesjaNarzPaidForm(){ selSesjaNarzPaid=!selSesjaNarzPaid; renderSesjeBlock(); }
+function toggleSesjaNarzPaidForm(){
+  selSesjaNarzPaid=!selSesjaNarzPaid;
+  const d=document.getElementById('f-sesja-narz-paid-date');
+  if(d)d.value=selSesjaNarzPaid?(d.value||todayISO()):'';
+  renderSesjeBlock();
+}
+// Płatności w formularzu: zadatek (opłacony + data) i reszta (wyliczana, opłacona + data)
+let formPay={dep:false,rest:false};
+function togglePayForm(k){
+  formPay[k]=!formPay[k];
+  const d=document.getElementById(k==='dep'?'f-dep-date':'f-rest-date');
+  if(d)d.value=formPay[k]?(d.value||todayISO()):'';
+  renderPayForm();
+}
+function formTotals(){
+  const p=Number(document.getElementById('f-price').value)||0;
+  const dod=formDodatki.reduce((s,d)=>s+(Number(d.price)||0),0);
+  const sn=(hasSessions(selCat)&&document.getElementById('f-sesja-narz').value)?(Number(document.getElementById('f-sesja-narz-price').value)||0):0;
+  const dep=Number(document.getElementById('f-deposit').value)||0;
+  return {tot:p+dod+sn,dep,sn,reszta:Math.max(0,p+dod+sn-dep-(selSesjaNarzPaid?sn:0))};
+}
+function renderPayForm(){
+  const kwEl=document.getElementById('f-reszta-kw');if(!kwEl)return;
+  const t=formTotals();
+  kwEl.textContent=Math.round(t.reszta).toLocaleString('pl')+' zł';
+  document.getElementById('f-dep-chkw').style.visibility=t.dep>0?'':'hidden';
+  if(!(t.dep>0)&&formPay.dep){formPay.dep=false;document.getElementById('f-dep-date').value='';}
+  document.getElementById('f-dep-chk').classList.toggle('on',formPay.dep);
+  document.getElementById('f-dep-date').style.display=formPay.dep?'':'none';
+  document.getElementById('f-rest-chk').classList.toggle('on',formPay.rest);
+  document.getElementById('f-rest-date').style.display=formPay.rest?'':'none';
+  const sd=document.getElementById('f-sesja-narz-paid-date');if(sd)sd.style.display=selSesjaNarzPaid?'':'none';
+  const wpl=(formPay.dep?t.dep:0)+(selSesjaNarzPaid?t.sn:0)+(formPay.rest?t.reszta:0);
+  const note=document.getElementById('f-pay-note');
+  if(note)note.innerHTML=t.tot?`Wpłacono ${Math.round(wpl).toLocaleString('pl')} z ${Math.round(t.tot).toLocaleString('pl')} zł${t.tot-wpl>0.5?` · zostało <b style="color:var(--warn)">${Math.round(t.tot-wpl).toLocaleString('pl')} zł</b>`:' · <b style="color:#4ade80">rozliczone</b>'}${t.dep>0&&!formPay.dep?' · <span style="color:var(--warn)">zadatek nieopłacony</span>':''}`:'';
+}
 function renderSesjeBlock(){
   const b=document.getElementById('sesje-block');if(!b)return;
   b.style.display=hasSessions(selCat)?'':'none';
@@ -182,7 +225,7 @@ function renderSesjeBlock(){
   const maDate=!!document.getElementById('f-sesja-narz').value;
   fin.style.display=(hasSessions(selCat)&&maDate)?'':'none';
   document.getElementById('f-sesja-narz-paid-chk').classList.toggle('on',selSesjaNarzPaid);
-  renderSesjeNote();updateTotalNote();
+  renderSesjeNote();updateTotalNote();renderPayForm();
 }
 function renderSesjeNote(){
   const el=document.getElementById('sesje-note');if(!el)return;
@@ -333,6 +376,7 @@ function saveZlecenie(){
     name,date:dateVal,cat,status:selStatus,
     deliveryDeadline,deadlineManual,sesjaNarz,sesjaSlub,
     sesjaNarzPrice,sesjaNarzPaid:!!(sesjaNarz&&sesjaNarzPrice&&selSesjaNarzPaid),
+    sesjaNarzPaidDate:(sesjaNarz&&sesjaNarzPrice&&selSesjaNarzPaid)?(document.getElementById('f-sesja-narz-paid-date').value||''):'',
     customCat:document.getElementById('f-custom-cat').value.trim(),
     price:Math.max(0,Number(document.getElementById('f-price').value)||0)||null,
     deposit:Math.max(0,Number(document.getElementById('f-deposit').value)||0)||null,
@@ -344,6 +388,18 @@ function saveZlecenie(){
     adresy:readCatAddrFields(),
     notes:document.getElementById('f-notes').value.trim(),tasks
   };
+  // płatności
+  {
+    const prevZ2=editingId?zlecenia.find(z=>z.id===editingId):null;
+    const dep=Number(obj.deposit)||0;
+    obj.depositPaid=dep>0?!!formPay.dep:false;
+    obj.depositDate=obj.depositPaid?(document.getElementById('f-dep-date').value||''):'';
+    if(dep>0&&!(prevZ2&&Number(prevZ2.deposit)>0))obj.depositAddedAt=Date.now();
+    obj.paid=!!formPay.rest;
+    obj.paidDate=obj.paid?(document.getElementById('f-rest-date').value||''):'';
+    if(!obj.paid){obj.paidAmount=null;obj.extraPays=[];}
+    else if(!(prevZ2&&prevZ2.paid)){obj.paidAmount=zReszta({...(prevZ2||{}),...obj});obj.extraPays=[];}
+  }
   if(editingId){
     const i=zlecenia.findIndex(z=>z.id===editingId);
     if(i>=0){
@@ -357,7 +413,7 @@ function saveZlecenie(){
         gcalSyncSessions(zlecenia[i]);
     }
   } else {
-    const newZ={id:uid(),orderedItems:[],daySchedule:[],...obj,updatedAt:Date.now()};
+    const newZ={id:uid(),orderedItems:[],daySchedule:[],createdAt:Date.now(),...obj,updatedAt:Date.now()};
     zlecenia.push(newZ);
     if(newZ.date) gcalSyncZlecenie(newZ);
     gcalSyncSessions(newZ);
@@ -409,7 +465,7 @@ async function cancelZlecenie(id){
   archiveEditStats([z]);
   const map=new Map(editArchive.map(a=>[a.id,a]));
   const snap=map.get(z.id)||{id:z.id,name:z.name,cat:z.cat,customCat:z.customCat||'',date:z.date,startDate:z.date,editingFinished:''};
-  map.set(z.id,{...snap,total:kwota,paid:kwota,cancelled:true,cancelledAt:Date.now(),archivedAt:Date.now()});
+  map.set(z.id,{...snap,total:kwota,paid:kwota,pays:zPays(z).filter(p=>p.paid&&p.amount>0).map(p=>({k:p.k,amount:p.amount,date:p.date||''})),cancelled:true,cancelledAt:Date.now(),archivedAt:Date.now()});
   editArchive=[...map.values()];saveEditArchive();
   putInTrash(z,'cancelled');
   markDeleted([z.id]);
@@ -496,12 +552,9 @@ function renderDetailModal(id){
         if(nadplata)ostrz.push(`⚠ Nadpłata: ${nadplata.toLocaleString('pl')} zł`);
         if(sesjaNarzOplacona(z)&&Number(z.deposit))ostrz.push('⚠ Sesja narzeczeńska liczy się osobno — sprawdź, czy zadatek już jej nie zawiera');
         const warn=ostrz.length?`<div style="font-size:11px;color:var(--warn);margin-top:2px">${ostrz.join('<br>')}</div>`:'';
-        if(z.paid)return `💰 ${p.toLocaleString('pl')} zł · <b style="color:#4ade80">✓ Opłacone</b>${brk}${warn}`;
-        return `💰 ${p.toLocaleString('pl')} zł${d?` · Wpłacono: <b style="color:var(--sesja)">${d.toLocaleString('pl')} zł</b> · Pozostało: <b style="color:${r>0?'var(--warn)':'#4ade80'}">${r.toLocaleString('pl')} zł</b>`:' · <span style="color:var(--warn);font-size:11px">brak zadatku</span>'}${brk}${warn}`;})():''}
+        return `💰 ${p.toLocaleString('pl')} zł${brk}${warn}`;})():''}
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-      <button class="card-paid-btn ${z.paid?'paid':''}" style="flex:1;margin-top:0" onclick="togglePaidDetail('${id}')">${z.paid?'✓ Zapłacone':'○ Oznacz jako zapłacone'}</button>
-    </div>
+    ${zTotal(z)?renderPayBox(z):''}
     ${z.status&&z.status===lastColId()?`<button class="card-finish-order-btn" style="margin:0 0 10px" onclick="finishZlecenie('${id}')">✅ Zakończ zlecenie — klient odebrał</button>`:''}
     ${!z.status?`<button class="card-cancel-btn" style="margin:0 0 10px;font-size:11px;padding:5px 6px" onclick="cancelZlecenie('${id}')" title="Klient odwołał — zadatek zostaje w przychodzie">⛔ Anuluj zlecenie (zadatek zostaje)</button>`:''}
     ${z.status==='edycja_st'?`<div style="margin-bottom:10px;font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -955,6 +1008,10 @@ function getUpcoming(days=7){
     if(wOknie(z.date))results.push({...z,_alertDate:z.date,_alertType:'sesja'});
     sessionEntries(z).forEach(sx=>{if(wOknie(sx.date))results.push({...z,name:sx.title,_alertDate:sx.date,_alertType:'sesjaDod',_sesIcon:sx.icon});});
     if(z.deliveryDeadline&&z.deliveryDeadline!==z.date&&wOknie(z.deliveryDeadline))results.push({...z,_alertDate:z.deliveryDeadline,_alertType:'dostawa'});
+    // zadatek wpisany, ale nieopłacony od 7+ dni (liczymy od dodania zadatku/zlecenia)
+    const od=z.depositAddedAt||z.createdAt;
+    if((Number(z.deposit)||0)>0&&z.depositPaid===false&&od&&Date.now()-od>=7*864e5)
+      results.push({...z,_alertDate:t,_alertType:'zadatek',_dni:Math.floor((Date.now()-od)/864e5)});
   });
   return results.sort((a,b)=>a._alertDate.localeCompare(b._alertDate));
 }
@@ -966,9 +1023,10 @@ function renderNotifList(){
   if(!upcoming.length){list.innerHTML='<div class="notif-empty">Brak terminów w ciągu 14 dni</div>';return;}
   list.innerHTML=upcoming.map(z=>{
     const diff=daysUntil(z._alertDate);
-    const when=diff===0?'Dziś! 🔴':diff===1?'Jutro 🟠':`Za ${diff} dni`;
-    const urgColor=diff===0?'#ff4444':diff<=2?'#ff7a2f':'#4ade80';
-    const typeLabel=z._alertType==='dostawa'?'📦 Termin oddania':z._alertType==='sesjaDod'?`${z._sesIcon||'📸'} Sesja dodatkowa`:'📅 Sesja/ślub';
+    const zad=z._alertType==='zadatek';
+    const when=zad?`${z._dni} dni`:diff===0?'Dziś! 🔴':diff===1?'Jutro 🟠':`Za ${diff} dni`;
+    const urgColor=zad?'#fbbf24':diff===0?'#ff4444':diff<=2?'#ff7a2f':'#4ade80';
+    const typeLabel=zad?`💳 Zadatek nieopłacony (${Number(z.deposit).toLocaleString('pl')} zł)`:z._alertType==='dostawa'?'📦 Termin oddania':z._alertType==='sesjaDod'?`${z._sesIcon||'📸'} Sesja dodatkowa`:'📅 Sesja/ślub';
     return `<div class="notif-item" onclick="openDetail('${z.id}');toggleNotifDropdown()">
       <div class="notif-dot" style="background:${CATS[z.cat]?.color||'#888'}"></div>
       <div class="notif-info"><div class="notif-name">${esc(z.name)}</div><div class="notif-when">${typeLabel}</div></div>
@@ -991,8 +1049,8 @@ function fireNotifications(){
     if(shown[key])return;
     const diff=daysUntil(z._alertDate);
     const when=diff===0?'Dziś!':diff===1?'Jutro':`Za ${diff} dni`;
-    const type=z._alertType==='dostawa'?'📦 Termin oddania':z._alertType==='sesjaDod'?'📸 Sesja dodatkowa':'📅 Sesja';
-    new Notification(`📷 ${z.name}`,{body:`${type} — ${when}`,tag:z.id+z._alertType+z._alertDate});
+    const type=z._alertType==='dostawa'?'📦 Termin oddania':z._alertType==='sesjaDod'?'📸 Sesja dodatkowa':z._alertType==='zadatek'?'💳 Zadatek nieopłacony':'📅 Sesja';
+    new Notification(`📷 ${z.name}`,{body:z._alertType==='zadatek'?`${type} od ${z._dni} dni (${Number(z.deposit).toLocaleString('pl')} zł)`:`${type} — ${when}`,tag:z.id+z._alertType+z._alertDate});
     shown[key]=true;
   });
   const swieze={};Object.keys(shown).forEach(k=>{if(k.endsWith('_'+today))swieze[k]=true;});
@@ -1042,16 +1100,8 @@ document.addEventListener('click',e=>{
   if(dw&&!dw.contains(e.target))hideDriveMenu();
 });
 
-function togglePaid(id){
-  const z=zlecenia.find(x=>x.id===id);if(!z)return;
-  z.paid=!z.paid;
-  save();renderKanban();
-}
-function togglePaidDetail(id){
-  const z=zlecenia.find(x=>x.id===id);if(!z)return;
-  z.paid=!z.paid;
-  save();renderDetailModal(id);renderKanban();
-}
+function togglePaid(id){ payToggle(id,'reszta'); }
+function togglePaidDetail(id){ payToggle(id,'reszta'); }
 // Okienko wyboru daty z przyciskiem „Zapisz" — zamiast ukrytego <input>, który
 // przy otwarciu kalendarza tracił fokus i sam się usuwał (picker znikał).
 function pickDate(title,initial,onSave){
@@ -1098,9 +1148,7 @@ function markEditingDone(id){
 // Sesja narzeczeńska rozliczana osobno — jeden klik zmienia stan opłacenia.
 function toggleSesjaNarzPaid(id){
   const z=zlecenia.find(x=>x.id===id);if(!z||!sesjaNarzKwota(z))return;
-  z.sesjaNarzPaid=!z.sesjaNarzPaid;
-  save();renderAll();
-  if(document.getElementById('modal-detail').classList.contains('open'))renderDetailModal(id);
+  payToggle(id,'sesja');
 }
 
 function unmarkEditingDone(id){

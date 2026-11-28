@@ -1,5 +1,5 @@
-// FotoPlaner 1.25 — fp-6-start.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-6-start.js',v:'1.25'});
+// FotoPlaner 1.26 — fp-6-start.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-6-start.js',v:'1.26'});
 // ══ OKNA (zamiast systemowych alert/confirm) ═══════════════════════════════════
 // Systemowe okienka na iPadzie/telefonie wyglądają topornie i potrafią się schować
 // za aplikacją z ekranu początkowego. Te są w stylu aplikacji i działają wszędzie.

@@ -1,5 +1,5 @@
-// FotoPlaner 1.25 — fp-1-dane.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-1-dane.js',v:'1.25'});
+// FotoPlaner 1.26 — fp-1-dane.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-1-dane.js',v:'1.26'});
 
 // ══ CONSTANTS ══════════════════════════════════════════════════════════════
 const CATS = {
@@ -200,15 +200,121 @@ function sesjaNarzKwota(z){ return (z&&hasSessions(z.cat)&&z.sesjaNarz)?(Number(
 function sesjaNarzOplacona(z){ return sesjaNarzKwota(z)>0&&!!z.sesjaNarzPaid; }
 // Wszystko, co klient już wpłacił. Przycisk „✓ Zapłacone" oznacza całość rozliczoną —
 // wcześniej Dashboard tego nie widział i pokazywał takie zlecenia jako niezapłacone.
-function zPaidAmount(z){
-  if(z && z.paid) return zTotal(z);
-  return (Number(z.deposit)||0)+(sesjaNarzOplacona(z)?sesjaNarzKwota(z):0);
+// ── PŁATNOŚCI: zadatek (kwota, opłacony, data) + sesja narzeczeńska + reszta (wyliczana) ──
+// Stare zlecenia nie mają pola depositPaid — wpisany zadatek był zawsze liczony jako wpłacony,
+// więc brak pola = opłacony. Data wpłaty pusta = liczymy w miesiącu wydarzenia.
+function zDepPaid(z){ return (Number(z&&z.deposit)||0)>0 && z.depositPaid!==false; }
+// Reszta = pakiet + dodatki + sesja − zadatek − opłacona sesja
+function zReszta(z){ return Math.max(0,zTotal(z)-(Number(z.deposit)||0)-(sesjaNarzOplacona(z)?sesjaNarzKwota(z):0)); }
+function zExtraSum(z){ return (Array.isArray(z.extraPays)?z.extraPays:[]).reduce((s,e)=>s+(Number(e.amount)||0),0); }
+// Wszystkie pozycje płatności zlecenia: {k, amount, paid, date, i?}
+function zPays(z){
+  const out=[];if(!z)return out;
+  const dep=Number(z.deposit)||0;
+  if(dep>0)out.push({k:'zadatek',amount:dep,paid:zDepPaid(z),date:zDepPaid(z)?(z.depositDate||''):''});
+  const sn=sesjaNarzKwota(z);
+  if(sn>0)out.push({k:'sesja',amount:sn,paid:!!z.sesjaNarzPaid,date:z.sesjaNarzPaid?(z.sesjaNarzPaidDate||''):''});
+  const r=zReszta(z);
+  if(z.paid){
+    const pa=(z.paidAmount!=null)?Number(z.paidAmount)||0:r;
+    out.push({k:'reszta',amount:pa,paid:true,date:z.paidDate||''});
+    (Array.isArray(z.extraPays)?z.extraPays:[]).forEach((e,i)=>out.push({k:'doplata',i,amount:Number(e.amount)||0,paid:true,date:e.date||''}));
+    const extra=r-pa-zExtraSum(z);
+    if(extra>0.5)out.push({k:'doplata',amount:extra,paid:false,date:''});
+  } else if(r>0) out.push({k:'reszta',amount:r,paid:false,date:''});
+  return out;
 }
+const PAY_LBL={zadatek:'Zadatek',sesja:'💍 Sesja narzeczeńska',reszta:'Reszta',doplata:'Dopłata za dodatki'};
+// Wszystko, co klient już wpłacił.
+function zPaidAmount(z){ return zPays(z).filter(p=>p.paid).reduce((s,p)=>s+p.amount,0); }
 // Ile jeszcze zostało do zainkasowania z tego zlecenia.
-function zDueAmount(z){ return Math.max(0,zTotal(z)-zPaidAmount(z)); }
-// Sam zadatek — pieniądze pobrane z góry. NIE zmienia się po kliknięciu „✓ Zapłacone",
-// dzięki czemu roczne sumy na Dashboardzie są stałe.
-function zZadatek(z){ return (Number(z&&z.deposit)||0)+(sesjaNarzOplacona(z)?sesjaNarzKwota(z):0); }
+function zDueAmount(z){ return zPays(z).filter(p=>!p.paid).reduce((s,p)=>s+p.amount,0); }
+// Zadatek (i opłacona sesja) — pieniądze pobrane z góry, niezależne od „✓ Zapłacone".
+function zZadatek(z){ return (zDepPaid(z)?Number(z.deposit)||0:0)+(sesjaNarzOplacona(z)?sesjaNarzKwota(z):0); }
+// Wpływy wg dat wpłat — z aktywnych zleceń i z anulowanych (zatrzymany zadatek).
+// Brak daty → miesiąc wydarzenia (est:true).
+function cashEntries(){
+  const out=[];const ids=new Set(zlecenia.map(z=>z.id));
+  zlecenia.forEach(z=>zPays(z).forEach(p=>{if(p.paid&&p.amount>0)out.push({date:p.date||z.date||'',est:!p.date,amount:p.amount,k:p.k,z});}));
+  (typeof editArchive!=='undefined'?editArchive:[]).forEach(a=>{
+    if(!a.cancelled||a.restoredAs||ids.has(a.id)||!((a.paid||0)>0))return;
+    if(Array.isArray(a.pays)&&a.pays.length)a.pays.forEach(p=>{if(p.amount>0)out.push({date:p.date||a.date||'',est:!p.date,amount:p.amount,k:p.k,z:a});});
+    else out.push({date:a.date||'',est:true,amount:a.paid,k:'zadatek',z:a});
+  });
+  return out;
+}
+// Zapłacone pozycje bez daty (do uzupełnienia) — zadatki i sesje; reszta bez daty = data wydarzenia
+function payMissingDates(){
+  const out=[];
+  zlecenia.forEach(z=>zPays(z).forEach(p=>{if(p.paid&&!p.date&&(p.k==='zadatek'||p.k==='sesja'))out.push({z,p});}));
+  return out.sort((a,b)=>(a.z.date||'').localeCompare(b.z.date||''));
+}
+async function payToggle(id,k,i){
+  const z=zlecenia.find(x=>x.id===id);if(!z)return;
+  const t=todayISO();
+  if(k==='zadatek'){
+    if(zDepPaid(z)){z.depositPaid=false;z.depositDate='';}
+    else{z.depositPaid=true;z.depositDate=t;}
+  } else if(k==='sesja'){
+    z.sesjaNarzPaid=!z.sesjaNarzPaid;z.sesjaNarzPaidDate=z.sesjaNarzPaid?t:'';
+  } else if(k==='reszta'){
+    if(z.paid){z.paid=false;z.paidDate='';z.paidAmount=null;z.extraPays=[];}
+    else{
+      if((Number(z.deposit)||0)>0&&!zDepPaid(z)&&await uiConfirm(`Zadatek ${Number(z.deposit).toLocaleString('pl')} zł nie jest oznaczony jako opłacony.\nOznaczyć go też jako opłacony (dziś)?`,{ok:'Tak, opłacony',cancel:'Nie'})){z.depositPaid=true;z.depositDate=t;}
+      z.paid=true;z.paidDate=t;z.paidAmount=zReszta(z);z.extraPays=[];
+    }
+  } else if(k==='doplata'){
+    const ex=Array.isArray(z.extraPays)?z.extraPays:[];
+    if(i!=null&&i!==''&&ex[i]){ex.splice(Number(i),1);}
+    else{const d=zPays(z).find(p=>p.k==='doplata'&&!p.paid);if(d)ex.push({amount:Math.round(d.amount*100)/100,date:t});}
+    z.extraPays=ex;
+  }
+  save();renderAll();
+  if(document.getElementById('modal-detail')?.classList.contains('open'))renderDetailModal(id);
+  if(document.getElementById('view-dashboard')?.classList.contains('active'))renderDashboard();
+}
+function payEditDate(id,k,i){
+  const z=zlecenia.find(x=>x.id===id);if(!z)return;
+  const cur=k==='zadatek'?z.depositDate:k==='sesja'?z.sesjaNarzPaidDate:k==='reszta'?z.paidDate:((z.extraPays||[])[i]||{}).date;
+  pickDate('Data wpłaty — '+(PAY_LBL[k]||'').replace(/^💍 /,''),cur||todayISO(),v=>{
+    if(k==='zadatek')z.depositDate=v;else if(k==='sesja')z.sesjaNarzPaidDate=v;else if(k==='reszta')z.paidDate=v;
+    else if(z.extraPays&&z.extraPays[i])z.extraPays[i].date=v;
+    save();renderAll();
+    if(document.getElementById('modal-detail')?.classList.contains('open'))renderDetailModal(id);
+    if(document.getElementById('view-dashboard')?.classList.contains('active'))renderDashboard();
+  });
+}
+function renderPayBox(z){
+  const ps=zPays(z);if(!ps.length)return '';
+  const tot=zTotal(z),wpl=zPaidAmount(z),zost=zDueAmount(z);
+  const kw=n=>Math.round(n).toLocaleString('pl')+' zł';
+  return `<div class="pay-box">${ps.map(p=>{
+    const lbl=PAY_LBL[p.k]+(p.k==='zadatek'&&!p.paid&&p.amount?'':'');
+    const ii=p.i!=null?p.i:'';
+    const right=p.paid
+      ?`<span class="pay-ok">✓ ${p.k==='zadatek'?'opłacony':'opłacona'}</span><button class="pay-date ${p.date?'':'none'}" onclick="payEditDate('${z.id}','${p.k}','${ii}')">${p.date?formatDate(p.date):(p.k==='reszta'||p.k==='doplata'?'data = dzień wydarzenia':'+ dodaj datę wpłaty')}</button><button class="pay-undo" title="Cofnij" onclick="payToggle('${z.id}','${p.k}','${ii}')">↺</button>`
+      :`<button class="pay-mark" onclick="payToggle('${z.id}','${p.k}','')">○ Oznacz jako ${p.k==='zadatek'?'opłacony':'opłaconą'}</button>`;
+    return `<div class="pay-line ${p.paid?'ok':''}"><span class="pay-k">${lbl}</span><b>${kw(p.amount)}</b><span class="pay-r">${right}</span></div>`;
+  }).join('')}
+  <div class="pay-sum">Wpłacono <b>${kw(wpl)}</b> z ${kw(tot)}${zost>0.5?` · zostało <b style="color:var(--warn)">${kw(zost)}</b>`:` · <b style="color:#4ade80">rozliczone</b>`}</div></div>`;
+}
+function openPayDates(){
+  const list=payMissingDates();
+  const ov=document.createElement('div');ov.className='ui-dlg-ov';
+  ov.innerHTML=`<div class="ui-dlg" style="max-width:600px"><div class="ui-dlg-msg" style="margin-bottom:10px"><b>Uzupełnij daty wpłat</b>\nŻeby wpływy zgadzały się z inFaktem (zadatek liczy się w miesiącu, w którym wpłynął). Puste zostaw — wtedy liczy się miesiąc wydarzenia.</div>
+    <div class="pd-list">${list.length?list.map((r,n)=>`<div class="pd-row"><div class="pd-name">${esc(r.z.name)}<small>${PAY_LBL[r.p.k].replace(/^💍 /,'')} ${Math.round(r.p.amount).toLocaleString('pl')} zł · wydarzenie ${r.z.date?formatDate(r.z.date):'—'}</small></div><input type="date" class="form-input" data-n="${n}"></div>`).join(''):'<div style="color:var(--text3);font-size:13px">Wszystkie wpłaty mają daty ✓</div>'}</div>
+    <div class="ui-dlg-btns" style="margin-top:12px"><button class="btn-ghost">${list.length?'Później':'Zamknij'}</button>${list.length?'<button class="btn-primary">Zapisz</button>':''}</div></div>`;
+  document.body.appendChild(ov);
+  const [c,o]=ov.querySelectorAll('.ui-dlg-btns button');
+  c.onclick=()=>ov.remove();
+  if(o)o.onclick=()=>{
+    let n=0;
+    ov.querySelectorAll('input[data-n]').forEach(inp=>{if(!inp.value)return;const r=list[Number(inp.dataset.n)];
+      if(r.p.k==='zadatek')r.z.depositDate=inp.value;else if(r.p.k==='sesja')r.z.sesjaNarzPaidDate=inp.value;n++;});
+    ov.remove();
+    if(n){save();renderAll();if(document.getElementById('view-dashboard')?.classList.contains('active'))renderDashboard();showDriveToast(`✅ Zapisano ${n} ${n===1?'datę':'dat'} wpłat`);}
+  };
+}
 function zPoZadatku(z){ return Math.max(0,zTotal(z)-zZadatek(z)); }
 // Zlecenie „przed Tobą" = jeszcze niewykonane: siedzi w kolumnie „Wszystkie zlecenia",
 // czyli nie trafiło jeszcze do żadnego etapu pracy (edycja / zamówione / odbiór / zakończone).
@@ -525,11 +631,13 @@ function archiveEditStats(list){
     const snap={
       id:z.id,name:z.name,cat:z.cat,customCat:z.customCat||'',date:z.date,
       startDate:editStartDate(z)||z.date,editingFinished:z.editingFinished||'',
-      total:zTotal(z),paid:zPaidAmount(z),archivedAt:Date.now()
+      total:zTotal(z),paid:zPaidAmount(z),archivedAt:Date.now(),
+      pays:zPays(z).filter(p=>p.paid&&p.amount>0).map(p=>({k:p.k,amount:p.amount,date:p.date||''}))
     };
     const prev=map.get(z.id);
     if(prev&&prev.date===snap.date&&prev.startDate===snap.startDate&&prev.editingFinished===snap.editingFinished
-       &&prev.name===snap.name&&prev.cat===snap.cat&&prev.total===snap.total&&prev.paid===snap.paid)return;
+       &&prev.name===snap.name&&prev.cat===snap.cat&&prev.total===snap.total&&prev.paid===snap.paid
+       &&JSON.stringify(prev.pays||[])===JSON.stringify(snap.pays))return;
     map.set(z.id,snap);
     changed=true;
   });

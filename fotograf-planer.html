@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="FotoPlaner">
 <title>Fotograf Planer</title>
-<link rel="stylesheet" href="fp-style.css?v=1.25">
+<link rel="stylesheet" href="fp-style.css?v=1.26">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
 <!-- ── TOPBAR ── -->
 <div class="top-spacer"></div>
 <header class="topbar">
-  <div class="logo">📷 <span>Foto</span>Planer <small style="font-size:9px;font-weight:500;color:var(--text3);letter-spacing:0" title="Wersja pliku">v1.25</small></div>
+  <div class="logo">📷 <span>Foto</span>Planer <small style="font-size:9px;font-weight:500;color:var(--text3);letter-spacing:0" title="Wersja pliku">v1.26</small></div>
   <nav class="main-nav">
     <button class="mnav active" onclick="setMainView('planer')">📅 Planer</button>
     <button class="mnav" onclick="setMainView('timeline')">📊 Timeline</button>
@@ -253,6 +253,7 @@
           <span style="font-size:11px;color:var(--text3)">zł</span>
           <div class="chk" id="f-sesja-narz-paid-chk" onclick="toggleSesjaNarzPaidForm()"></div>
           <div style="flex:1;font-size:13px;cursor:pointer" onclick="toggleSesjaNarzPaidForm()">Opłacona</div>
+          <input class="form-input payf-date" id="f-sesja-narz-paid-date" type="date" title="Data wpłaty za sesję" style="display:none" />
         </div>
       </div>
       <div id="sesje-note" style="font-size:11px;color:var(--text3);margin:-6px 0 12px;line-height:1.5"></div>
@@ -262,16 +263,30 @@
         <label class="form-label">Wynagrodzenie (PLN)</label>
         <input class="form-input" id="f-price" type="number" placeholder="0" min="0" oninput="updateTotalNote()" />
       </div>
-      <div class="form-group">
-        <label class="form-label">Zadatek wpłacony (PLN)</label>
-        <input class="form-input" id="f-deposit" type="number" placeholder="0" min="0" />
-      </div>
     </div>
     <div class="form-group" id="addon-group">
       <label class="form-label">Dodatki poza pakietem <span class="auto-tasks-note">— nazwę i kwotę zmienisz w każdej chwili</span></label>
       <div id="addon-list"></div>
       <div id="addon-suggest" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px"></div>
       <div id="total-note" style="font-size:11px;color:var(--text3);margin-top:6px"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">💳 Płatności</label>
+      <div class="payf">
+        <div class="payf-row">
+          <span class="payf-lbl">Zadatek<br><small style="color:var(--text3);font-size:10px">zł</small></span>
+          <input class="form-input payf-kw" id="f-deposit" type="number" placeholder="0" min="0" oninput="renderPayForm()" /><span class="payf-zl">zł</span>
+          <span class="payf-chkw" id="f-dep-chkw"><div class="chk" id="f-dep-chk" onclick="togglePayForm('dep')"></div><span onclick="togglePayForm('dep')">opłacony</span></span>
+          <input class="form-input payf-date" id="f-dep-date" type="date" title="Data wpłaty zadatku" />
+        </div>
+        <div class="payf-row">
+          <span class="payf-lbl">Reszta</span>
+          <b class="payf-kwr" id="f-reszta-kw">0 zł</b>
+          <span class="payf-chkw" id="f-rest-chkw"><div class="chk" id="f-rest-chk" onclick="togglePayForm('rest')"></div><span onclick="togglePayForm('rest')">opłacona</span></span>
+          <input class="form-input payf-date" id="f-rest-date" type="date" title="Data wpłaty reszty" />
+        </div>
+        <div class="payf-note" id="f-pay-note"></div>
+      </div>
     </div>
     <div id="cat-addr-fields"></div>
     <div class="form-group">
@@ -333,15 +348,15 @@
   </div>
 </div>
 
-<script src="fp-1-dane.js?v=1.25"></script>
-<script src="fp-2-widoki.js?v=1.25"></script>
-<script src="fp-3-zlecenia.js?v=1.25"></script>
-<script src="fp-4-sync.js?v=1.25"></script>
-<script src="fp-5-oferty.js?v=1.25"></script>
-<script src="fp-6-start.js?v=1.25"></script>
+<script src="fp-1-dane.js?v=1.26"></script>
+<script src="fp-2-widoki.js?v=1.26"></script>
+<script src="fp-3-zlecenia.js?v=1.26"></script>
+<script src="fp-4-sync.js?v=1.26"></script>
+<script src="fp-5-oferty.js?v=1.26"></script>
+<script src="fp-6-start.js?v=1.26"></script>
 <script>
 // Kontrola: czy wgrane są wszystkie pliki aplikacji w tej samej wersji
-(function(){var need=['fp-1-dane.js', 'fp-2-widoki.js', 'fp-3-zlecenia.js', 'fp-4-sync.js', 'fp-5-oferty.js', 'fp-6-start.js'],v='1.25',got=window.FP_PARTS||[];
+(function(){var need=['fp-1-dane.js', 'fp-2-widoki.js', 'fp-3-zlecenia.js', 'fp-4-sync.js', 'fp-5-oferty.js', 'fp-6-start.js'],v='1.26',got=window.FP_PARTS||[];
 var bad=need.filter(function(f){return !got.some(function(x){return x.f===f&&x.v===v;});});
 if(bad.length){var d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99999;background:#111;color:#fff;font:15px/1.5 -apple-system,Helvetica,Arial;padding:30px';
 d.innerHTML='<b>FotoPlaner: brakuje plików albo są z innej wersji</b><br><br>Wgraj na GitHub wszystkie pliki z paczki (wersja '+v+'):<br>'+bad.join('<br>')+'<br><br>Potem zamknij i otwórz aplikację ponownie. Twoje dane są bezpieczne (w pamięci urządzenia i na Dysku Google).';
