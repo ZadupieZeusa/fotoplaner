@@ -1,5 +1,5 @@
-// FotoPlaner 1.21 — fp-2-widoki.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.21'});
+// FotoPlaner 1.22 — fp-2-widoki.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.22'});
 // ══ MAIN VIEW SWITCHING ════════════════════════════════════════════════════
 let mainView = 'planer';
 function setMainView(v) {
@@ -1035,16 +1035,17 @@ function pitSkala(base){
   const t=base<=PIT_SKALA.prog?base*PIT_SKALA.niz-PIT_SKALA.zmn:PIT_SKALA.prog*PIT_SKALA.niz-PIT_SKALA.zmn+(base-PIT_SKALA.prog)*PIT_SKALA.wyz;
   return Math.max(0,Math.round(t));
 }
-const FIN_TAX_DEF={tryb:'szybki',dgGr:0,dgSpol:0,dgZal:0,ulgi:0,uopP:0,uopK:3000,uopS:0,uopZal:0,wsp:true,zP:0,zK:3000,zS:0,zZal:0};
+const FIN_TAX_DEF={plan:false,tryb:'szybki',dgGr:0,dgSpol:0,dgZal:0,ulgi:0,uopP:0,uopK:3000,uopS:0,uopZal:0,wsp:true,zP:0,zK:3000,zS:0,zZal:0};
 function finTaxIn(y){ return Object.assign({},FIN_TAX_DEF,finData.tax[y]||{}); }
 function finTaxCalc(y){
   const k=finKpir(y),T=finTaxIn(y),N=v=>Number(v)||0;
-  const dgDoch=(k?k.sumD:0)+(k&&k.ms.includes(12)?0:N(T.dgGr));
+  const poza=(T.plan&&_finPlan.y===y)?_finPlan.poza:0;   // wpłaty z planera, których nie ma w KPiR
+  const dgDoch=(k?k.sumD:0)+(k&&k.ms.includes(12)?0:N(T.dgGr))+poza;
   const dg=Math.max(0,dgDoch);
   if(T.tryb==='szybki'){
     // etat i kwotę zmniejszającą (PIT-2) rozlicza pracodawca → dochód z działalności płaci 12%
     const pod=Math.max(0,Math.round(Math.max(0,dg-N(T.dgSpol))*PIT_SKALA.niz)-N(T.ulgi));
-    return {tryb:'szybki',dgDoch,podatek:pod,podDG:pod,zaliczki:N(T.dgZal),wynik:pod-N(T.dgZal)};
+    return {tryb:'szybki',poza,dgDoch,podatek:pod,podDG:pod,zaliczki:N(T.dgZal),wynik:pod-N(T.dgZal)};
   }
   const uop=Math.max(0,N(T.uopP)-N(T.uopK)-N(T.uopS));
   const zona=T.wsp?Math.max(0,N(T.zP)-N(T.zK)-N(T.zS)):0;
@@ -1056,10 +1057,11 @@ function finTaxCalc(y){
   const z=calc(dg),bez=calc(0);
   const zaliczki=N(T.uopZal)+N(T.dgZal)+(T.wsp?N(T.zZal):0);
   const osobno=T.wsp?Math.max(0,pitSkala(z.A)+pitSkala(zona)-N(T.ulgi)):null;
-  return {tryb:'pelny',dgDoch,uop,zona,dochodA:z.A,podatek:z.p,podDG:z.p-bez.p,zaliczki,wynik:z.p-zaliczki,osobno,
+  return {tryb:'pelny',poza,dgDoch,uop,zona,dochodA:z.A,podatek:z.p,podDG:z.p-bez.p,zaliczki,wynik:z.p-zaliczki,osobno,
           prog:T.wsp?(z.A+zona)/2>PIT_SKALA.prog:z.A>PIT_SKALA.prog,dzieckoLimit:(z.A+zona)>112000};
 }
 let _finTaxT=null;
+let _finPlan={y:null,poza:0,planSum:0};
 function finTaxSet(el){
   const y=dashYear,k=el.dataset.fk;
   const T=finData.tax[y]=Object.assign({},FIN_TAX_DEF,finData.tax[y]||{});
@@ -1099,6 +1101,7 @@ function renderFinTax(){
       ${finField(T,'dgSpol','Składki społeczne ZUS z działalności','0, jeśli etat zwalnia Cię ze społecznych')}
       ${finField(T,'ulgi','Ulgi odliczane od podatku','np. na dziecko: 1 112,04 zł (przy 1 dziecku limit dochodu 112 000 zł)')}
     </div>
+    ${_finPlan.y===y&&_finPlan.poza>0?`<label class="fin-chk"><input type="checkbox" data-fk="plan" ${T.plan?'checked':''} onchange="finTaxSet(this)"> Licz też od wpłat z planera, których nie ma w KPiR (+${finZl0(_finPlan.poza)})</label>`:''}
     ${T.tryb==='pelny'?`
     <div class="fin-sec">Etat — Ty (PIT-11)</div>
     <div class="fin-grid">
@@ -1123,8 +1126,8 @@ function renderFinTaxResult(){
   const y=dashYear,r=finTaxCalc(y);
   const dop=r.wynik>=0;
   const lines=r.tryb==='szybki'
-    ?[['Dochód z działalności',finZl(r.dgDoch)],['Podatek 12% (po ulgach)',finZl0(r.podatek)],['Zaliczki z działalności',(r.zaliczki?'− ':'')+finZl0(r.zaliczki)]]
-    :[['Dochód z etatu',finZl0(r.uop)],['Dochód z działalności',finZl0(r.dgDoch)],...(finTaxIn(y).wsp?[['Dochód żony',finZl0(r.zona)]]:[]),
+    ?[['Dochód z działalności'+(r.poza?' (z wpłatami spoza KPiR)':''),finZl(r.dgDoch)],['Podatek 12% (po ulgach)',finZl0(r.podatek)],['Zaliczki z działalności',(r.zaliczki?'− ':'')+finZl0(r.zaliczki)]]
+    :[['Dochód z etatu',finZl0(r.uop)],['Dochód z działalności'+(r.poza?' (z wpłatami spoza KPiR)':''),finZl0(r.dgDoch)],...(finTaxIn(y).wsp?[['Dochód żony',finZl0(r.zona)]]:[]),
       ['Podatek należny (po ulgach)',finZl0(r.podatek)],['w tym przez działalność',finZl0(r.podDG)],['Zaliczki pobrane w roku','− '+finZl0(r.zaliczki)]];
   const zdrow=y===2026&&r.dgDoch>0?`<div class="fin-hint" style="margin-top:6px">Składka zdrowotna z działalności: 9% dochodu = ${finZl0(r.dgDoch*0.09)} za rok. Jeśli zapłacone składki minimalne były wyższe — nic nie dopłacasz (nadwyżka nie wraca).</div>`:'';
   el.innerHTML=`<div class="fin-res">
@@ -1146,13 +1149,19 @@ function renderFinance(yearZ){
       <div class="fin-btns"><button class="btn-primary" onclick="finImportPdf()">📄 Wczytaj PDF z inFaktu</button><button class="btn-ghost" onclick="finPaste()">📋 Wklej tekst</button></div></div>`;
     return;
   }
-  const plan=Array(12).fill(0);
-  (yearZ||[]).forEach(z=>{const t=zTotal(z);if(t&&z.date)plan[Number(z.date.slice(5,7))-1]+=t;});
+  // „Aktualny stan" z planera: pieniądze faktycznie wpłacone (zadatki, dopłaty, „✓ Zapłacone"),
+  // przypisane do miesiąca wydarzenia. Porównujemy tylko miesiące obecne w zestawieniu KPiR.
+  const plan=Array(12).fill(0),due=Array(12).fill(0);
+  (yearZ||[]).forEach(z=>{if(!z.date)return;const mi=Number(z.date.slice(5,7))-1;plan[mi]+=zPaidAmount(z);due[mi]+=zDueAmount(z);});
   const planSum=k.ms.reduce((s,m)=>s+plan[m-1],0);
+  const dueSum=k.ms.reduce((s,m)=>s+due[m-1],0);
+  const poza=Math.max(0,planSum-k.sumP);
+  _finPlan={y,poza,planSum};
   const best=k.ms.reduce((b,m)=>k.r(m).p11>k.r(b).p11?m:b,k.ms[0]);
   const rent=k.sumP?Math.round(k.sumD/k.sumP*100):0;
   let nar=0;
-  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;return `<tr><td>${MONTHS_PL[m-1]}</td><td>${finZl(r.p11)}</td><td>${finZl(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${finZl(r.d)}</td><td>${finZl(nar)}</td><td>${plan[m-1]?finZl0(plan[m-1]):'—'}</td></tr>`;}).join('');
+  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;const roz=plan[m-1]-r.p11;
+    return `<tr><td>${MONTHS_PL[m-1]}</td><td>${finZl(r.p11)}</td><td>${finZl(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${finZl(r.d)}</td><td>${finZl(nar)}</td><td>${plan[m-1]?finZl0(plan[m-1]):'—'}</td><td class="${roz>0.5?'warn':''}">${Math.abs(roz)<0.5?'—':(roz>0?'+':'−')+finZl0(Math.abs(roz))}</td></tr>`;}).join('');
   const kiedy=k.importedAt?new Date(k.importedAt).toLocaleDateString('pl'):'';
   box.innerHTML=`<div class="chart-card fin-card">
     <div class="fin-head"><div class="chart-title" style="margin:0">💼 Finanse z księgowości ${y} <span class="fin-src">${MONTHS_SHORT[k.ms[0]-1]}–${MONTHS_SHORT[k.ms[k.ms.length-1]-1]} · wczytane ${kiedy}</span></div>
@@ -1161,11 +1170,13 @@ function renderFinance(yearZ){
       <div class="stat-card"><div class="stat-num" style="color:#4ade80">${finZl0(k.sumP)}</div><div class="stat-lbl">Przychód z faktur</div><div class="stat-sub">śr. ${finZl0(k.sumP/k.ms.length)} / mies. · najlepszy: ${MONTHS_PL[best-1].toLowerCase()}</div></div>
       <div class="stat-card"><div class="stat-num" style="color:#f87171">${finZl0(k.sumW)}</div><div class="stat-lbl">Wydatki (koszty)</div><div class="stat-sub">towary i materiały ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p12+k.r(m).p13,0))} · pozostałe ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p16,0))}</div></div>
       <div class="stat-card"><div class="stat-num" style="color:var(--sesja)">${finZl0(k.sumD)}</div><div class="stat-lbl">Dochód</div><div class="stat-sub">${rent}% przychodu zostaje jako dochód</div></div>
-      <div class="stat-card"><div class="stat-num" style="color:var(--text2)">${finZl0(planSum)}</div><div class="stat-lbl">Wg planera (te same miesiące)</div><div class="stat-sub">wartość zleceń wg daty wydarzenia · różnica ${finZl0(planSum-k.sumP)}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:var(--text2)">${finZl0(planSum)}</div><div class="stat-lbl">Wpłacone wg planera</div><div class="stat-sub">te same miesiące, wg daty wydarzenia${dueSum?` · jeszcze do zapłaty ${finZl0(dueSum)}`:''}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:${poza?'var(--warn)':'#4ade80'}">${poza?finZl0(poza):'✓'}</div><div class="stat-lbl">${poza?'Wpłaty poza KPiR':'Wpłaty z planera są w KPiR'}</div><div class="stat-sub">${poza?'o tyle wpłaty z planera przewyższają przychód w księdze':(k.sumP-planSum>0.5?`KPiR wyższy o ${finZl0(k.sumP-planSum)} — część zleceń nie jest w planerze (albo nie ma zaznaczonych wpłat)`:'kwoty się zgadzają')}</div></div>
     </div>
     <div class="chart-wrap" style="height:230px"><canvas id="chart-kpir"></canvas></div>
-    <div class="fin-tbl-wrap"><table class="edit-table fin-tbl"><thead><tr><th>Miesiąc</th><th>Przychód</th><th>Wydatki</th><th>Dochód</th><th>Narastająco</th><th>Planer</th></tr></thead>
-      <tbody>${rows}<tr class="fin-sum"><td>Razem</td><td>${finZl(k.sumP)}</td><td>${finZl(k.sumW)}</td><td>${finZl(k.sumD)}</td><td></td><td>${finZl0(planSum)}</td></tr></tbody></table></div>
+    <div class="fin-tbl-wrap"><table class="edit-table fin-tbl"><thead><tr><th>Miesiąc</th><th>Przychód</th><th>Wydatki</th><th>Dochód</th><th>Narastająco</th><th>Wpłaty (planer)</th><th>Planer − KPiR</th></tr></thead>
+      <tbody>${rows}<tr class="fin-sum"><td>Razem</td><td>${finZl(k.sumP)}</td><td>${finZl(k.sumW)}</td><td>${finZl(k.sumD)}</td><td></td><td>${finZl0(planSum)}</td><td class="${planSum-k.sumP>0.5?'warn':''}">${Math.abs(planSum-k.sumP)<0.5?'—':(planSum>k.sumP?'+':'−')+finZl0(Math.abs(planSum-k.sumP))}</td></tr></tbody></table></div>
+    <div class="fin-hint" style="margin-top:8px">Wpłaty z planera liczone są w miesiącu wydarzenia (planer nie zna dat przelewów), więc pojedyncze miesiące mogą się rozjeżdżać — miarodajna jest suma. Zadatki na przyszłoroczne zlecenia wpadną w przyszły rok.${poza?' Wpłaty spoza KPiR warto dopisać w inFakcie (sprzedaż dla osób prywatnych też trafia do ewidencji) — szacunek podatku poniżej możesz policzyć z nimi.':''}</div>
   </div>
   <div class="chart-card fin-card" id="fin-tax"></div>`;
   renderFinTax();
