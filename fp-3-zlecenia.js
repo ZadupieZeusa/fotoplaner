@@ -1,5 +1,5 @@
-// FotoPlaner 1.23 — fp-3-zlecenia.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.23'});
+// FotoPlaner 1.25 — fp-3-zlecenia.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.25'});
 // ══ ADD/EDIT MODAL ════════════════════════════════════════════════════════
 let editingId=null,selCat=null,selStatus=null,selPkg=null;
 let formTasks=[];                // [{id,label,done}] — pełna lista zadań w formularzu

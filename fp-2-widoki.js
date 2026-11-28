@@ -1,5 +1,5 @@
-// FotoPlaner 1.23 — fp-2-widoki.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.23'});
+// FotoPlaner 1.25 — fp-2-widoki.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.25'});
 // ══ MAIN VIEW SWITCHING ════════════════════════════════════════════════════
 let mainView = 'planer';
 function setMainView(v) {
@@ -1043,9 +1043,15 @@ function finTaxCalc(y){
   const dgDoch=(k?k.sumD:0)+(k&&k.ms.includes(12)?0:N(T.dgGr))+poza;
   const dg=Math.max(0,dgDoch);
   if(T.tryb==='szybki'){
-    // etat i kwotę zmniejszającą (PIT-2) rozlicza pracodawca → dochód z działalności płaci 12%
-    const pod=Math.max(0,Math.round(Math.max(0,dg-N(T.dgSpol))*PIT_SKALA.niz)-N(T.ulgi));
-    return {tryb:'szybki',poza,dgDoch,podatek:pod,podDG:pod,zaliczki:N(T.dgZal),wynik:pod-N(T.dgZal)};
+    // Etat i kwotę zmniejszającą (PIT-2) rozlicza pracodawca, więc działalność dopłaca różnicę:
+    // podatek od (etat + działalność) − podatek od samego etatu. Bez kwoty z etatu = 12% od dochodu.
+    // Składki społeczne z etatu, jeśli nie wpisane: szacunek 13,71% brutto.
+    const uopP=N(T.uopP);
+    const uop=uopP?Math.max(0,uopP-(N(T.uopK)||3000)-(N(T.uopS)||uopP*0.1371)):0;
+    const dgN=Math.max(0,dg-N(T.dgSpol));
+    const brutto=uopP?pitSkala(uop+dgN)-pitSkala(uop):Math.round(dgN*PIT_SKALA.niz);
+    const pod=Math.max(0,brutto-N(T.ulgi));
+    return {tryb:'szybki',poza,dgDoch,uop,uopP,razem:uop+dgN,prog:uop+dgN>PIT_SKALA.prog,podatek:pod,podDG:pod,zaliczki:N(T.dgZal),wynik:pod-N(T.dgZal)};
   }
   const uop=Math.max(0,N(T.uopP)-N(T.uopK)-N(T.uopS));
   const zona=T.wsp?Math.max(0,N(T.zP)-N(T.zK)-N(T.zS)):0;
@@ -1101,22 +1107,27 @@ function renderFinTax(){
       ${finField(T,'dgSpol','Składki społeczne ZUS z działalności','0, jeśli etat zwalnia Cię ze społecznych')}
       ${finField(T,'ulgi','Ulgi odliczane od podatku','np. na dziecko: 1 112,04 zł (przy 1 dziecku limit dochodu 112 000 zł)')}
     </div>
+    ${T.tryb==='szybki'?`<div class="fin-sec">Etat</div>
+    <div class="fin-grid">
+      ${finField(T,'uopP','Kwota z umowy o pracę (brutto, rocznie)','PIT-11 poz. 29 albo suma brutto z pasków — do sprawdzenia progu 120 000 zł')}
+    </div>`:''}
     ${_finPlan.y===y&&_finPlan.poza>0?`<label class="fin-chk"><input type="checkbox" data-fk="plan" ${T.plan?'checked':''} onchange="finTaxSet(this)"> Licz też od wpłat z planera, których nie ma w KPiR (+${finZl0(_finPlan.poza)})</label>`:''}
     ${T.tryb==='pelny'?`
-    <div class="fin-sec">Etat — Ty (PIT-11)</div>
+    <div class="fin-sec">Etat — Ty (PIT-11, część E)</div>
     <div class="fin-grid">
-      ${finField(T,'uopP','Przychód (brutto)')}
-      ${finField(T,'uopK','Koszty uzyskania','standardowo 3 000 zł (250 zł × 12)')}
-      ${finField(T,'uopS','Składki społeczne','ok. 13,71% brutto')}
-      ${finField(T,'uopZal','Zaliczka pobrana przez pracodawcę')}
+      ${finField(T,'uopP','Przychód — poz. 29','wiersz 1 „stosunek pracy”, kolumna b; jeśli wypełniona poz. 34 — dodaj ją')}
+      ${finField(T,'uopK','Koszty uzyskania — poz. 30','zwykle 3 000 zł; jeśli wypełniona poz. 35 — dodaj ją')}
+      ${finField(T,'uopS','Składki społeczne — poz. 95','„składki na ubezpieczenia społeczne podlegające odliczeniu”; + poz. 96, jeśli jest')}
+      ${finField(T,'uopZal','Zaliczka pobrana — poz. 33','kolumna f „zaliczka pobrana przez płatnika”')}
     </div>
     <label class="fin-chk"><input type="checkbox" data-fk="wsp" ${T.wsp?'checked':''} onchange="finTaxSet(this)"> Wspólne rozliczenie z żoną</label>
     ${T.wsp?`<div class="fin-grid">
-      ${finField(T,'zP','Żona — przychód (brutto)')}
-      ${finField(T,'zK','Żona — koszty uzyskania','standardowo 3 000 zł')}
-      ${finField(T,'zS','Żona — składki społeczne','ok. 13,71% brutto')}
-      ${finField(T,'zZal','Żona — zaliczka pobrana')}
-    </div>`:''}`:''}
+      ${finField(T,'zP','Żona — przychód — poz. 29','+ poz. 34, jeśli wypełniona')}
+      ${finField(T,'zK','Żona — koszty uzyskania — poz. 30','+ poz. 35, jeśli wypełniona')}
+      ${finField(T,'zS','Żona — składki społeczne — poz. 95','+ poz. 96, jeśli jest')}
+      ${finField(T,'zZal','Żona — zaliczka pobrana — poz. 33')}
+    </div>`:''}
+    <div class="fin-hint" style="margin-top:6px">Numery pól wg PIT-11 w wersji (29). Jeśli pracodawca przyśle nowszą wersję, numery mogą się przesunąć — kieruj się opisem pola. Masz kilka PIT-11 (np. dwóch pracodawców)? Zsumuj te same pozycje.</div>`:''}
     <div id="fin-tax-res"></div>
     <div class="fin-note">Szacunek wg skali: 12% do 120 000 zł, 32% powyżej, kwota zmniejszająca 3 600 zł. Nie uwzględnia innych dochodów ani odliczeń od dochodu (np. IKZE, darowizny). To nie jest porada podatkowa — ostateczną kwotę sprawdź w zeznaniu.</div>`;
   renderFinTaxResult();
@@ -1126,14 +1137,17 @@ function renderFinTaxResult(){
   const y=dashYear,r=finTaxCalc(y);
   const dop=r.wynik>=0;
   const lines=r.tryb==='szybki'
-    ?[['Dochód z działalności'+(r.poza?' (z wpłatami spoza KPiR)':''),finZl(r.dgDoch)],['Podatek 12% (po ulgach)',finZl0(r.podatek)],['Zaliczki z działalności',(r.zaliczki?'− ':'')+finZl0(r.zaliczki)]]
+    ?[...(r.uopP?[['Dochód z etatu (szacunek)',finZl0(r.uop)]]:[]),['Dochód z działalności'+(r.poza?' (z wpłatami spoza KPiR)':''),finZl(r.dgDoch)],
+      ...(r.uopP?[['Dochód razem',finZl0(r.razem)]]:[]),[r.uopP?'Podatek od działalności (po ulgach)':'Podatek 12% (po ulgach)',finZl0(r.podatek)],['Zaliczki z działalności',(r.zaliczki?'− ':'')+finZl0(r.zaliczki)]]
     :[['Dochód z etatu',finZl0(r.uop)],['Dochód z działalności'+(r.poza?' (z wpłatami spoza KPiR)':''),finZl0(r.dgDoch)],...(finTaxIn(y).wsp?[['Dochód żony',finZl0(r.zona)]]:[]),
       ['Podatek należny (po ulgach)',finZl0(r.podatek)],['w tym przez działalność',finZl0(r.podDG)],['Zaliczki pobrane w roku','− '+finZl0(r.zaliczki)]];
   const zdrow=y===2026&&r.dgDoch>0?`<div class="fin-hint" style="margin-top:6px">Składka zdrowotna z działalności: 9% dochodu = ${finZl0(r.dgDoch*0.09)} za rok. Jeśli zapłacone składki minimalne były wyższe — nic nie dopłacasz (nadwyżka nie wraca).</div>`:'';
   el.innerHTML=`<div class="fin-res">
     <div class="fin-res-tbl">${lines.map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     <div class="fin-res-big ${dop?'dop':'zwr'}"><div>${dop?'Do dopłaty':'Zwrot'}</div><b>${finZl0(Math.abs(r.wynik))}</b><small>termin: 30 kwietnia ${y+1}</small></div>
-  </div>${r.tryb==='pelny'&&r.prog?'<div class="fin-warn">⚠ Przekroczony próg 120 000 zł — część dochodu płaci 32%.</div>':''}
+  </div>${r.prog?`<div class="fin-warn">⚠ Przekroczony próg 120 000 zł — część dochodu płaci 32%.${r.tryb==='szybki'?' Wspólne rozliczenie z żoną może to zmienić — policz w trybie „Pełny”.':''}</div>`:''}
+  ${r.tryb==='pelny'&&((Number(finTaxIn(y).uopP)&&!Number(finTaxIn(y).uopZal))||(finTaxIn(y).wsp&&Number(finTaxIn(y).zP)&&!Number(finTaxIn(y).zZal)))?'<div class="fin-warn">⚠ Brakuje zaliczki pobranej (poz. 33) — bez niej wynik jest mocno zawyżony.</div>':''}
+  ${r.tryb==='szybki'&&r.uopP&&!r.prog?`<div class="fin-hint">Do progu 32% zostało ${finZl0(PIT_SKALA.prog-r.razem)} dochodu.</div>`:''}
   ${r.tryb==='pelny'&&r.osobno!==null&&Math.abs(r.osobno-r.podatek)>=10?`<div class="fin-hint">Osobne rozliczenie: ${finZl0(r.osobno)} podatku (${r.osobno>r.podatek?'wspólne korzystniejsze o '+finZl0(r.osobno-r.podatek):'osobno korzystniej o '+finZl0(r.podatek-r.osobno)}).</div>`:''}
   ${r.tryb==='pelny'&&r.dzieckoLimit&&Number(finTaxIn(y).ulgi)>0?'<div class="fin-hint">Uwaga: przy jednym dziecku ulga przysługuje tylko przy dochodzie małżonków do 112 000 zł.</div>':''}
   ${zdrow}`;
@@ -1170,10 +1184,17 @@ function renderFinance(yearZ){
   const n2=v=>(Math.round(v*100)/100).toLocaleString('pl',{minimumFractionDigits:2,maximumFractionDigits:2});
   const n0=v=>Math.round(v).toLocaleString('pl');
   const rozTxt=v=>Math.abs(v)<0.5?'—':(v>0?'+':'−')+n0(Math.abs(v));
+  // różnica procentowa planer vs KPiR (gdy w KPiR zero — pokazujemy kwotę)
+  const proc=(pl,kp)=>{const d=pl-kp;if(Math.abs(d)<0.5)return {t:'0%',c:''};
+    if(kp<0.5)return {t:'+'+n0(d)+' zł',c:'warn'};const v=Math.round(d/kp*100);
+    return {t:(v>0?'+':v<0?'−':'±')+Math.abs(v)+'%',c:d>0.5?'warn':'low'};};
   let nar=0;
-  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;const w=cmp.includes(m);const roz=plan[m-1]-r.p11;
-    return `<tr><td>${MONTHS_SHORT[m-1]}</td><td>${n2(r.p11)}</td><td>${n2(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${n2(r.d)}</td><td>${n2(nar)}</td>`+
-      (w?`<td>${plan[m-1]?n0(plan[m-1]):'—'}</td><td class="${roz>0.5?'warn':''}">${rozTxt(roz)}</td>`:`<td class="mut">·</td><td class="mut">·</td>`)+`</tr>`;}).join('');
+  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;const w=cmp.includes(m);const pr=proc(plan[m-1],r.p11);
+    return `<tr><td>${MONTHS_SHORT[m-1]}</td><td class="g1">${n2(r.p11)}</td>`+
+      (w?`<td class="g1">${plan[m-1]?n0(plan[m-1]):'0'}</td><td class="g1 g1e ${pr.c}" title="planer − KPiR: ${rozTxt(plan[m-1]-r.p11)} zł">${pr.t}</td>`
+        :`<td class="g1 mut">·</td><td class="g1 g1e mut">·</td>`)+
+      `<td>${n2(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${n2(r.d)}</td><td class="nar ${nar<0?'neg':''}">${n2(nar)}</td></tr>`;}).join('');
+  const prS=proc(planSum,kpirCmp);
   const kiedy=k.importedAt?new Date(k.importedAt).toLocaleDateString('pl'):'';
   box.innerHTML=`<div class="chart-card fin-card">
     <div class="fin-head"><div class="chart-title" style="margin:0">💼 Finanse z księgowości ${y} <span class="fin-src">${MONTHS_SHORT[k.ms[0]-1]}–${MONTHS_SHORT[k.ms[k.ms.length-1]-1]} · wczytane ${kiedy}</span></div>
@@ -1188,9 +1209,13 @@ function renderFinance(yearZ){
     </div>
     <div class="fin-split">
       <div class="fin-chart"><canvas id="chart-kpir"></canvas></div>
-      <div class="fin-tbl-wrap"><table class="fin-tbl"><thead><tr><th>Mies.</th><th>Przychód</th><th>Wydatki</th><th>Dochód</th><th>Narast.</th><th>Planer</th><th>Różnica</th></tr></thead>
-        <tbody>${rows}<tr class="fin-sum"><td>Razem</td><td>${n2(k.sumP)}</td><td>${n2(k.sumW)}</td><td class="${k.sumD<0?'neg':''}">${n2(k.sumD)}</td><td></td><td>${first?n0(planSum):''}</td><td class="${planSum-kpirCmp>0.5?'warn':''}">${first?rozTxt(planSum-kpirCmp):''}</td></tr></tbody></table>
-        <div class="fin-hint">Kwoty w zł. „Planer” = wpłaty ze zleceń w miesiącu wydarzenia (bez dat przelewów — miarodajna jest suma)${first&&first>k.ms[0]?`; porównanie od ${odG}, wcześniej planer nie ma zleceń`:''}. „Różnica” = planer − KPiR.${poza?' Wpłaty spoza KPiR warto dopisać w inFakcie; podatek niżej możesz policzyć razem z nimi.':''}</div>
+      <div class="fin-tbl-wrap"><table class="fin-tbl"><thead>
+          <tr class="grp"><th></th><th colspan="3" class="g1 g1e">Przychód</th><th colspan="3">Księgowość</th></tr>
+          <tr><th>Mies.</th><th class="g1">inFakt</th><th class="g1">Planer</th><th class="g1 g1e">Różnica</th><th>Wydatki</th><th>Dochód</th><th>Narast.</th></tr></thead>
+        <tbody>${rows}
+          ${first&&first>k.ms[0]?`<tr class="fin-sum2"><td>od ${MONTHS_SHORT[first-1].toLowerCase()}</td><td class="g1">${n2(kpirCmp)}</td><td class="g1">${n0(planSum)}</td><td class="g1 g1e ${prS.c}">${prS.t}</td><td colspan="3" class="mut" style="text-align:left">porównywalne miesiące</td></tr>`:''}
+          <tr class="fin-sum"><td>Razem</td><td class="g1">${n2(k.sumP)}</td><td class="g1">${first?n0(planSum):''}</td><td class="g1 g1e ${first&&!(first>k.ms[0])?prS.c:''}">${first&&!(first>k.ms[0])?prS.t:''}</td><td>${n2(k.sumW)}</td><td class="${k.sumD<0?'neg':''}">${n2(k.sumD)}</td><td class="nar"></td></tr></tbody></table>
+        <div class="fin-hint">Kwoty w zł. „Planer” = wpłaty ze zleceń w miesiącu wydarzenia (bez dat przelewów — miarodajna jest suma)${first&&first>k.ms[0]?`; porównanie od ${odG}, wcześniej planer nie ma zleceń`:''}. „Różnica” = o ile % planer jest wyżej (+) lub niżej (−) niż inFakt; kwota po najechaniu.${poza?' Wpłaty spoza KPiR warto dopisać w inFakcie; podatek niżej możesz policzyć razem z nimi.':''}</div>
       </div>
     </div>
   </div>
