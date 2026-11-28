@@ -1,5 +1,5 @@
-// FotoPlaner 1.22 — fp-2-widoki.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.22'});
+// FotoPlaner 1.23 — fp-2-widoki.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.23'});
 // ══ MAIN VIEW SWITCHING ════════════════════════════════════════════════════
 let mainView = 'planer';
 function setMainView(v) {
@@ -1153,30 +1153,46 @@ function renderFinance(yearZ){
   // przypisane do miesiąca wydarzenia. Porównujemy tylko miesiące obecne w zestawieniu KPiR.
   const plan=Array(12).fill(0),due=Array(12).fill(0);
   (yearZ||[]).forEach(z=>{if(!z.date)return;const mi=Number(z.date.slice(5,7))-1;plan[mi]+=zPaidAmount(z);due[mi]+=zDueAmount(z);});
-  const planSum=k.ms.reduce((s,m)=>s+plan[m-1],0);
-  const dueSum=k.ms.reduce((s,m)=>s+due[m-1],0);
-  const poza=Math.max(0,planSum-k.sumP);
+  // Porównujemy od pierwszego miesiąca, w którym planer ma jakiekolwiek zlecenie —
+  // wcześniejsze miesiące (zanim zacząłeś prowadzić planer) tylko by zaciemniały wynik.
+  const zMies=new Set((yearZ||[]).filter(z=>z.date).map(z=>Number(z.date.slice(5,7))));
+  const first=k.ms.find(m=>zMies.has(m));
+  const cmp=first?k.ms.filter(m=>m>=first):[];
+  const planSum=cmp.reduce((s,m)=>s+plan[m-1],0);
+  const kpirCmp=cmp.reduce((s,m)=>s+k.r(m).p11,0);
+  const dueSum=cmp.reduce((s,m)=>s+due[m-1],0);
+  const poza=Math.max(0,planSum-kpirCmp);
+  const od=first?MONTHS_PL[first-1].toLowerCase():'';
+  const odG=first?['stycznia','lutego','marca','kwietnia','maja','czerwca','lipca','sierpnia','września','października','listopada','grudnia'][first-1]:'';
   _finPlan={y,poza,planSum};
   const best=k.ms.reduce((b,m)=>k.r(m).p11>k.r(b).p11?m:b,k.ms[0]);
   const rent=k.sumP?Math.round(k.sumD/k.sumP*100):0;
+  const n2=v=>(Math.round(v*100)/100).toLocaleString('pl',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const n0=v=>Math.round(v).toLocaleString('pl');
+  const rozTxt=v=>Math.abs(v)<0.5?'—':(v>0?'+':'−')+n0(Math.abs(v));
   let nar=0;
-  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;const roz=plan[m-1]-r.p11;
-    return `<tr><td>${MONTHS_PL[m-1]}</td><td>${finZl(r.p11)}</td><td>${finZl(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${finZl(r.d)}</td><td>${finZl(nar)}</td><td>${plan[m-1]?finZl0(plan[m-1]):'—'}</td><td class="${roz>0.5?'warn':''}">${Math.abs(roz)<0.5?'—':(roz>0?'+':'−')+finZl0(Math.abs(roz))}</td></tr>`;}).join('');
+  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;const w=cmp.includes(m);const roz=plan[m-1]-r.p11;
+    return `<tr><td>${MONTHS_SHORT[m-1]}</td><td>${n2(r.p11)}</td><td>${n2(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${n2(r.d)}</td><td>${n2(nar)}</td>`+
+      (w?`<td>${plan[m-1]?n0(plan[m-1]):'—'}</td><td class="${roz>0.5?'warn':''}">${rozTxt(roz)}</td>`:`<td class="mut">·</td><td class="mut">·</td>`)+`</tr>`;}).join('');
   const kiedy=k.importedAt?new Date(k.importedAt).toLocaleDateString('pl'):'';
   box.innerHTML=`<div class="chart-card fin-card">
     <div class="fin-head"><div class="chart-title" style="margin:0">💼 Finanse z księgowości ${y} <span class="fin-src">${MONTHS_SHORT[k.ms[0]-1]}–${MONTHS_SHORT[k.ms[k.ms.length-1]-1]} · wczytane ${kiedy}</span></div>
       <div class="fin-btns" style="margin:0"><button class="btn-ghost" onclick="finImportPdf()">📄 Wczytaj nowsze</button><button class="btn-ghost" onclick="finPaste()">📋 Wklej</button><button class="btn-ghost" onclick="finDeleteYear(${y})">🗑</button></div></div>
-    <div class="stat-grid" style="margin:12px 0">
-      <div class="stat-card"><div class="stat-num" style="color:#4ade80">${finZl0(k.sumP)}</div><div class="stat-lbl">Przychód z faktur</div><div class="stat-sub">śr. ${finZl0(k.sumP/k.ms.length)} / mies. · najlepszy: ${MONTHS_PL[best-1].toLowerCase()}</div></div>
-      <div class="stat-card"><div class="stat-num" style="color:#f87171">${finZl0(k.sumW)}</div><div class="stat-lbl">Wydatki (koszty)</div><div class="stat-sub">towary i materiały ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p12+k.r(m).p13,0))} · pozostałe ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p16,0))}</div></div>
-      <div class="stat-card"><div class="stat-num" style="color:var(--sesja)">${finZl0(k.sumD)}</div><div class="stat-lbl">Dochód</div><div class="stat-sub">${rent}% przychodu zostaje jako dochód</div></div>
-      <div class="stat-card"><div class="stat-num" style="color:var(--text2)">${finZl0(planSum)}</div><div class="stat-lbl">Wpłacone wg planera</div><div class="stat-sub">te same miesiące, wg daty wydarzenia${dueSum?` · jeszcze do zapłaty ${finZl0(dueSum)}`:''}</div></div>
-      <div class="stat-card"><div class="stat-num" style="color:${poza?'var(--warn)':'#4ade80'}">${poza?finZl0(poza):'✓'}</div><div class="stat-lbl">${poza?'Wpłaty poza KPiR':'Wpłaty z planera są w KPiR'}</div><div class="stat-sub">${poza?'o tyle wpłaty z planera przewyższają przychód w księdze':(k.sumP-planSum>0.5?`KPiR wyższy o ${finZl0(k.sumP-planSum)} — część zleceń nie jest w planerze (albo nie ma zaznaczonych wpłat)`:'kwoty się zgadzają')}</div></div>
+    <div class="fin-stats">
+      <div class="stat-card"><div class="stat-num" style="color:#4ade80">${finZl0(k.sumP)}</div><div class="stat-lbl">Przychód z faktur</div><div class="stat-sub">śr. ${finZl0(k.sumP/k.ms.length)}/mies. · najlepszy ${MONTHS_SHORT[best-1].toLowerCase()}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:#f87171">${finZl0(k.sumW)}</div><div class="stat-lbl">Wydatki</div><div class="stat-sub">materiały ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p12+k.r(m).p13,0))} · pozostałe ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p16,0))}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:var(--sesja)">${finZl0(k.sumD)}</div><div class="stat-lbl">Dochód</div><div class="stat-sub">${rent}% przychodu</div></div>
+      ${first?`<div class="stat-card"><div class="stat-num" style="color:var(--text2)">${finZl0(planSum)}</div><div class="stat-lbl">Wpłaty wg planera</div><div class="stat-sub">od ${odG} · w KPiR ${finZl0(kpirCmp)}${dueSum?` · do zapłaty ${finZl0(dueSum)}`:''}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:${poza?'var(--warn)':'#4ade80'}">${poza?finZl0(poza):'✓'}</div><div class="stat-lbl">${poza?'Wpłaty poza KPiR':'Wpłaty są w KPiR'}</div><div class="stat-sub">${poza?`od ${odG}: tyle więcej wpłynęło niż jest w księdze`:(kpirCmp-planSum>0.5?`od ${odG} KPiR wyższy o ${finZl0(kpirCmp-planSum)}`:'kwoty się zgadzają')}</div></div>`
+      :`<div class="stat-card"><div class="stat-num" style="color:var(--text3)">—</div><div class="stat-lbl">Wpłaty wg planera</div><div class="stat-sub">brak zleceń w tych miesiącach</div></div>`}
     </div>
-    <div class="chart-wrap" style="height:230px"><canvas id="chart-kpir"></canvas></div>
-    <div class="fin-tbl-wrap"><table class="edit-table fin-tbl"><thead><tr><th>Miesiąc</th><th>Przychód</th><th>Wydatki</th><th>Dochód</th><th>Narastająco</th><th>Wpłaty (planer)</th><th>Planer − KPiR</th></tr></thead>
-      <tbody>${rows}<tr class="fin-sum"><td>Razem</td><td>${finZl(k.sumP)}</td><td>${finZl(k.sumW)}</td><td>${finZl(k.sumD)}</td><td></td><td>${finZl0(planSum)}</td><td class="${planSum-k.sumP>0.5?'warn':''}">${Math.abs(planSum-k.sumP)<0.5?'—':(planSum>k.sumP?'+':'−')+finZl0(Math.abs(planSum-k.sumP))}</td></tr></tbody></table></div>
-    <div class="fin-hint" style="margin-top:8px">Wpłaty z planera liczone są w miesiącu wydarzenia (planer nie zna dat przelewów), więc pojedyncze miesiące mogą się rozjeżdżać — miarodajna jest suma. Zadatki na przyszłoroczne zlecenia wpadną w przyszły rok.${poza?' Wpłaty spoza KPiR warto dopisać w inFakcie (sprzedaż dla osób prywatnych też trafia do ewidencji) — szacunek podatku poniżej możesz policzyć z nimi.':''}</div>
+    <div class="fin-split">
+      <div class="fin-chart"><canvas id="chart-kpir"></canvas></div>
+      <div class="fin-tbl-wrap"><table class="fin-tbl"><thead><tr><th>Mies.</th><th>Przychód</th><th>Wydatki</th><th>Dochód</th><th>Narast.</th><th>Planer</th><th>Różnica</th></tr></thead>
+        <tbody>${rows}<tr class="fin-sum"><td>Razem</td><td>${n2(k.sumP)}</td><td>${n2(k.sumW)}</td><td class="${k.sumD<0?'neg':''}">${n2(k.sumD)}</td><td></td><td>${first?n0(planSum):''}</td><td class="${planSum-kpirCmp>0.5?'warn':''}">${first?rozTxt(planSum-kpirCmp):''}</td></tr></tbody></table>
+        <div class="fin-hint">Kwoty w zł. „Planer” = wpłaty ze zleceń w miesiącu wydarzenia (bez dat przelewów — miarodajna jest suma)${first&&first>k.ms[0]?`; porównanie od ${odG}, wcześniej planer nie ma zleceń`:''}. „Różnica” = planer − KPiR.${poza?' Wpłaty spoza KPiR warto dopisać w inFakcie; podatek niżej możesz policzyć razem z nimi.':''}</div>
+      </div>
+    </div>
   </div>
   <div class="chart-card fin-card" id="fin-tax"></div>`;
   renderFinTax();
