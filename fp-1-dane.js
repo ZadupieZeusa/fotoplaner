@@ -1,5 +1,5 @@
-// FotoPlaner 1.27 — fp-1-dane.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-1-dane.js',v:'1.27'});
+// FotoPlaner 1.28 — fp-1-dane.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-1-dane.js',v:'1.28'});
 
 // ══ CONSTANTS ══════════════════════════════════════════════════════════════
 const CATS = {

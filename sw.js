@@ -1,11 +1,11 @@
-// FotoPlaner — service worker (praca offline). Wersja 1.27
+// FotoPlaner — service worker (praca offline). Wersja 1.28
 // Pliki aplikacji: najpierw sieć (żeby od razu dostać nowe wersje), przy braku
 // zasięgu lub słabym sygnale (3 s) — kopia z pamięci. Biblioteki i czcionki:
 // z pamięci, a w tle odświeżane. Google (logowanie, Dysk, Kalendarz) — zawsze sieć.
-const VER='1.27';
+const VER='1.28';
 const APP_CACHE='fotoplaner-app-'+VER;
 const LIB_CACHE='fotoplaner-lib';
-const APP_FILES=['./', 'fotograf-planer.html', 'fp-style.css', 'fp-1-dane.js', 'fp-2-widoki.js', 'fp-3-zlecenia.js', 'fp-4-sync.js', 'fp-5-oferty.js', 'fp-6-start.js', 'fp-1-dane.js?v=1.27', 'fp-2-widoki.js?v=1.27', 'fp-3-zlecenia.js?v=1.27', 'fp-4-sync.js?v=1.27', 'fp-5-oferty.js?v=1.27', 'fp-6-start.js?v=1.27', 'fp-style.css?v=1.27'];
+const APP_FILES=['./', 'fotograf-planer.html', 'fp-style.css', 'fp-1-dane.js', 'fp-2-widoki.js', 'fp-3-zlecenia.js', 'fp-4-sync.js', 'fp-5-oferty.js', 'fp-6-start.js', 'fp-1-dane.js?v=1.28', 'fp-2-widoki.js?v=1.28', 'fp-3-zlecenia.js?v=1.28', 'fp-4-sync.js?v=1.28', 'fp-5-oferty.js?v=1.28', 'fp-6-start.js?v=1.28', 'fp-style.css?v=1.28'];
 const LIBS=[
   'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
