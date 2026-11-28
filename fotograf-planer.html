@@ -434,7 +434,20 @@ html.standalone .top-spacer{display:block}
 .todo-empty{font-size:12px;color:var(--text3);padding:3px 2px}
 
 /* ── MOBILE ── */
+/* węższe ekrany: przyciski belki bez podpisów */
+@media(max-width:1300px){ .tb-lbl{display:none} .topbar .tb-btn{font-size:13px;padding:5px 8px} }
+/* iPad pionowo i telefon: belka w kilku wierszach — 1. logo + przyciski, 2. zakładki (przewijane), 3. miesiąc */
+@media(max-width:1000px){
+  .topbar{flex-wrap:wrap;height:auto;row-gap:6px;padding-top:6px;padding-bottom:6px}
+  .main-nav{order:20;flex:1 0 100%;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .main-nav::-webkit-scrollbar{display:none}
+  .month-nav{order:21}
+  .view-toggle{order:22;margin-left:auto}
+}
 @media(max-width:680px){
+  .tb-desk{display:none}
+  .topbar .logo{font-size:15px}
+  .topbar .btn-add{padding:5px 12px;font-size:16px}
   .main-view{flex-direction:column}
   .cal-panel{width:100%;min-width:unset;border-right:none;border-bottom:1px solid var(--border);flex-shrink:0;overflow-y:auto;max-height:60vh}
   .cal-day-strip{max-height:none}
@@ -500,6 +513,10 @@ html.standalone .top-spacer{display:block}
 .of-edit .oe.editing{cursor:text;outline:1.5px solid #4ade80;touch-action:auto}
 .of-edit .oe-t[contenteditable=true]:focus{outline:1.5px solid #4ade80}
 .of-scale .opg{margin-bottom:24px;box-shadow:0 6px 30px #0008}
+.of-locked .oe{cursor:default!important;touch-action:auto!important}
+.of-locked .oe:hover{outline:none!important}
+#of-lock{min-width:44px}
+#of-lock.of-unlocked{border-color:var(--warn);color:var(--warn)}
 .of-guide{position:absolute;background:#ff2d95;z-index:30;pointer-events:none}
 .of-zoom{display:flex;align-items:center;gap:2px}
 .of-zoom span{font-size:11px;color:var(--text2);min-width:40px;text-align:center}
@@ -524,7 +541,7 @@ html.standalone .top-spacer{display:block}
 <!-- ── TOPBAR ── -->
 <div class="top-spacer"></div>
 <header class="topbar">
-  <div class="logo">📷 <span>Foto</span>Planer <small style="font-size:9px;font-weight:500;color:var(--text3);letter-spacing:0" title="Wersja pliku">v1.17</small></div>
+  <div class="logo">📷 <span>Foto</span>Planer <small style="font-size:9px;font-weight:500;color:var(--text3);letter-spacing:0" title="Wersja pliku">v1.18</small></div>
   <nav class="main-nav">
     <button class="mnav active" onclick="setMainView('planer')">📅 Planer</button>
     <button class="mnav" onclick="setMainView('timeline')">📊 Timeline</button>
@@ -550,7 +567,7 @@ html.standalone .top-spacer{display:block}
       <div class="notif-list-el" id="notif-list"></div>
     </div>
   </div>
-  <button class="tb-btn" id="trash-btn" onclick="openArchive()" title="Archiwum — zakończone, anulowane i usunięte zlecenia">🗄 Archiwum</button>
+  <button class="tb-btn" id="trash-btn" onclick="openArchive()" title="Archiwum — zakończone, anulowane i usunięte zlecenia">🗄<span class="tb-lbl"> Archiwum</span></button>
   <div class="notif-wrap" id="drive-wrap">
     <button class="tb-btn" id="drive-btn" onclick="toggleDriveMenu()">☁ Drive</button>
     <div class="drive-menu" id="drive-menu" style="display:none">
@@ -559,6 +576,8 @@ html.standalone .top-spacer{display:block}
       <button class="drive-menu-btn" onclick="gcalReconcile(false);hideDriveMenu()">📅 Napraw terminy w kalendarzu</button>
       <button class="drive-menu-btn" onclick="gdriveRecoverHistory();hideDriveMenu()">⏪ Odzyskaj historię obróbki</button>
       <button class="drive-menu-btn" onclick="showSyncStatus();hideDriveMenu()">ℹ Status synchronizacji</button>
+      <button class="drive-menu-btn" onclick="exportData();hideDriveMenu()">⬆ Export danych do pliku</button>
+      <button class="drive-menu-btn" onclick="importData();hideDriveMenu()">⬇ Import danych z pliku</button>
       <button class="drive-menu-btn" onclick="gdriveSetup();hideDriveMenu()">⚙ Konfiguruj Client ID</button>
       <hr style="border:none;border-top:1px solid var(--border);margin:3px 0">
       <button class="drive-menu-btn" onclick="gdriveDisconnect();hideDriveMenu()" style="color:var(--danger)">✕ Odłącz konto</button>
@@ -566,9 +585,9 @@ html.standalone .top-spacer{display:block}
   </div>
   <button class="tb-btn" id="install-btn" style="display:none" onclick="installPWA()" title="Zainstaluj jako aplikację">📱 Zainstaluj</button>
   <button class="tb-btn" onclick="openSettings()" title="Ustawienia">⚙</button>
-  <button class="tb-btn" onclick="exportData()">⬆ Export</button>
-  <button class="tb-btn" onclick="importData()">⬇ Import</button>
-  <button class="btn-add" onclick="openAddModal()">+ Dodaj</button>
+  <button class="tb-btn tb-desk" onclick="exportData()" title="Export danych do pliku">⬆<span class="tb-lbl"> Export</span></button>
+  <button class="tb-btn tb-desk" onclick="importData()" title="Import danych z pliku">⬇<span class="tb-lbl"> Import</span></button>
+  <button class="btn-add" onclick="openAddModal()">+<span class="tb-lbl"> Dodaj</span></button>
 </header>
 
 <!-- ── MONTH PICKER ── -->
@@ -675,6 +694,7 @@ html.standalone .top-spacer{display:block}
         <button class="btn-ghost" onclick="ofNew()">+ Nowa</button>
         <button class="btn-ghost" onclick="ofDuplicate()">⧉ Duplikuj</button>
         <button class="btn-ghost" onclick="ofUndo()" title="Cofnij ostatnią zmianę">↶ Cofnij</button>
+        <button class="btn-ghost" id="of-lock" onclick="ofToggleLock()" title="Blokada edycji — chroni przed przypadkowym przesunięciem">🔒</button>
         <div class="of-zoom"><button class="btn-ghost" onclick="ofZoomStep(1/1.2)" title="Oddal (Cmd/Ctrl −)">−</button><span id="of-zoom-lbl">100%</span><button class="btn-ghost" onclick="ofZoomStep(1.2)" title="Przybliż (Cmd/Ctrl +)">+</button><button class="btn-ghost" onclick="ofSetZoom('fit')" title="Dopasuj (Cmd/Ctrl 0)">⤢</button></div>
         <div class="tb-spacer"></div>
         <button class="btn-ghost" onclick="ofExport('pdf')">⬇ PDF</button>
@@ -3590,11 +3610,15 @@ function markDeleted(ids){deletedIds=[...new Set([...deletedIds,...ids])].slice(
 function toggleDriveMenu(){const m=document.getElementById('drive-menu');m.style.display=m.style.display==='none'?'':'none';}
 function hideDriveMenu(){const m=document.getElementById('drive-menu');if(m)m.style.display='none';}
 
+window.addEventListener('resize',()=>{clearTimeout(window._dbT);window._dbT=setTimeout(()=>{try{updateDriveBtn();}catch(e){}},150);});
 function updateDriveBtn(){
   const btn=document.getElementById('drive-btn');if(!btn)return;
   // w trakcie cichego logowania przy starcie nie strasz użytkownika czerwonym „offline"
   const dirty=(typeof syncDirty!=='undefined')&&syncDirty&&!silentStart;
-  btn.textContent=gdriveToken?(dirty?'☁ Drive ● …':'☁ Drive + 📅 ✓'):(dirty?'☁ Drive ● offline':'☁ Drive');
+  const narrow=window.innerWidth<=1300;
+  btn.textContent=narrow
+    ? (gdriveToken?(dirty?'☁ ●':'☁ ✓'):(dirty?'☁ ⚠':'☁ Połącz'))
+    : (gdriveToken?(dirty?'☁ Drive ● …':'☁ Drive + 📅 ✓'):(dirty?'☁ Drive ● offline':'☁ Drive'));
   const col=gdriveToken?(dirty?'var(--urodziny)':'var(--sesja)'):(dirty?'var(--danger)':'');
   btn.style.color=col;
   btn.style.borderColor=col;
@@ -4334,6 +4358,19 @@ let ofCurId=ofCurIds.oferta;
 let ofSelIdx=-1, ofEditing=false, ofCropMode=false, ofK=1, ofCurPage=0;
 let ofZoom='fit';                        // 'fit' albo liczba (skala)
 let ofSnapOn=localStorage.getItem('foto_of_snap')!=='0';
+// Blokada edycji (domyślnie włączona) — na telefonie łatwo coś przypadkiem przesunąć.
+let ofLocked=localStorage.getItem('foto_of_lock')!=='0';
+function ofToggleLock(){
+  if(ofEditing)ofStopEdit();
+  ofLocked=!ofLocked;try{localStorage.setItem('foto_of_lock',ofLocked?'1':'0');}catch(e){}
+  ofSelIdx=-1;ofCropMode=false;renderOfPage();renderOfSide();
+  showDriveToast(ofLocked?'🔒 Edycja zablokowana':'🔓 Edycja odblokowana — możesz przesuwać i zmieniać elementy');
+}
+function ofLockUI(){
+  const b=document.getElementById('of-lock');
+  if(b){b.textContent=ofLocked?'🔒 Zablokowane':'🔓 Edycja';b.classList.toggle('of-unlocked',!ofLocked);}
+  document.getElementById('of-scale')?.classList.toggle('of-locked',ofLocked);
+}
 const ofUndoStack=[];
 function saveOffersNow(){ try{localStorage.setItem('foto_offers',JSON.stringify(offers));}catch(e){showDriveToast('Za mało miejsca w przeglądarce na oferty',true);} markDirty(); scheduleDriveSave(); }
 let _ofSaveT=null;
@@ -4451,6 +4488,7 @@ function renderOfPage(){
   if(!o){box.innerHTML=`<div class="of-hint" style="padding:40px;color:#aaa">${ofMode==='umowa'?'Brak umów. Kliknij „+ Nowa" — możesz zacząć od wzoru umowy.':'Brak ofert. Kliknij „+ Nowa" albo zaimportuj oferty (panel po lewej).'}</div>`;box.style.transform='';box.style.width='';box.style.height='';return;}
   let h='';for(let p=0;p<ofPages(o);p++)h+=offerHtml(o,ofImgSync,p);
   box.innerHTML=h;
+  ofLockUI();
   box.querySelectorAll('.opg').forEach(pg=>{pg.classList.add('of-edit');ofBindPage(pg);});
   ofFit();
   if(ofSelIdx>=0){const el=box.querySelector(`.oe[data-i="${ofSelIdx}"]`);if(el){el.classList.add('sel');ofAddHandle(el);}else ofSelIdx=-1;}
@@ -4496,10 +4534,11 @@ function ofAddHandle(el){
 }
 function ofBindPage(pg){
   pg.addEventListener('pointerdown',ofPointerDown);
-  pg.addEventListener('dblclick',ev=>{const el=ev.target.closest('.oe-t');if(el)ofStartEdit(+el.dataset.i);});
+  pg.addEventListener('dblclick',ev=>{if(ofLocked)return;const el=ev.target.closest('.oe-t');if(el)ofStartEdit(+el.dataset.i);});
 }
 let ofDrag=null, ofLastDown={i:-1,t:0};
 function ofPointerDown(ev){
+  if(ofLocked)return;   // zablokowane: dotyk tylko przewija stronę
   if(ofEditing){ if(ev.target.closest('.editing'))return; ofStopEdit(); }
   const o=ofCur();if(!o)return;
   const handle=ev.target.closest('.of-handle');
@@ -4743,6 +4782,15 @@ function ofCropZoom(f){
 }
 function renderOfSide(){
   const side=document.getElementById('of-side');if(!side)return;
+  ofLockUI();
+  if(ofLocked){
+    const o0=ofCur();
+    side.innerHTML=`<div class="of-sec" style="margin-top:2px">🔒 Edycja zablokowana</div>
+      <div class="of-hint" style="margin-bottom:10px">Ofertę możesz przeglądać, przybliżać i eksportować. Żeby coś zmienić, odblokuj edycję.</div>
+      <div class="of-row"><button class="of-btn on" onclick="ofToggleLock()">🔓 Odblokuj edycję</button></div>
+      ${o0?`<div class="of-sec">${ofMode==='umowa'?'Umowa':'Oferta'}</div><div class="of-hint">${esc(o0.name||'')}</div>`:''}`;
+    return;
+  }
   const o=ofCur();const e=ofSel();
   const v=s=>esc(s==null?'':String(s));
   const B=(lbl,fn,extra='')=>`<button class="of-btn" onmousedown="event.preventDefault()" onclick="${fn}" ${extra}>${lbl}</button>`;
@@ -4836,6 +4884,7 @@ function ofPaste(){
 }
 document.addEventListener('keydown',ev=>{
   if(!document.getElementById('view-oferty')?.classList.contains('active')||ofEditing)return;
+  if(ofLocked&&!((ev.metaKey||ev.ctrlKey)&&['=','+','-','0'].includes(ev.key)))return;
   const t=document.activeElement;if(t&&/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;
   const mod=ev.metaKey||ev.ctrlKey;
   if(mod&&ev.key.toLowerCase()==='c'&&ofSel()){ev.preventDefault();ofCopy();}
