@@ -1,5 +1,5 @@
-// FotoPlaner 1.20 — fp-6-start.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-6-start.js',v:'1.20'});
+// FotoPlaner 1.21 — fp-6-start.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-6-start.js',v:'1.21'});
 // ══ OKNA (zamiast systemowych alert/confirm) ═══════════════════════════════════
 // Systemowe okienka na iPadzie/telefonie wyglądają topornie i potrafią się schować
 // za aplikacją z ekranu początkowego. Te są w stylu aplikacji i działają wszędzie.
@@ -31,7 +31,7 @@ function uiAlert(msg){ return _uiBox(msg,[{label:'OK',value:true,primary:true,es
 // jako osobny plik w ukrytym folderze aplikacji. Trzymamy 14 ostatnich.
 const BACKUP_PREFIX='fotoplaner-backup-', BACKUP_KEEP=14;
 function backupPayload(){
-  return {zlecenia,cols,deleted:deletedIds,todos,todosDeleted,editArchive,trash,offers,...settingsPayload(),
+  return {zlecenia,cols,deleted:deletedIds,todos,todosDeleted,editArchive,trash,offers,fin:finData,...settingsPayload(),
     exported:new Date().toISOString(),savedBy:{id:deviceId(),name:deviceName()},backup:true,version:7};
 }
 async function listBackups(){
@@ -111,6 +111,10 @@ async function restoreBackup(id,label){
       offers.forEach(o=>{ if(!keep.has(o.id)&&!o.deleted){o.deleted=true;o.updatedAt=now;} });
       data.offers.forEach(o=>{ const x={...o,updatedAt:now}; const i=offers.findIndex(y=>y.id===o.id); if(i>=0)offers[i]=x; else offers.push(x); });
       saveOffersNow();
+    }
+    if(data.fin&&typeof data.fin==='object'){   // finanse z kopii: świeży znacznik, żeby wygrały na innych urządzeniach
+      for(const sec of ['kpir','tax'])for(const y in (data.fin[sec]||{}))finData[sec][y]={...data.fin[sec][y],updatedAt:now};
+      saveFin(false);
     }
     if(applySettings(data,true)) refreshAllDeadlines();
     syncSignatures();save();renderAll();

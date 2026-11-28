@@ -1,5 +1,5 @@
-// FotoPlaner 1.20 — fp-2-widoki.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.20'});
+// FotoPlaner 1.21 — fp-2-widoki.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-2-widoki.js',v:'1.21'});
 // ══ MAIN VIEW SWITCHING ════════════════════════════════════════════════════
 let mainView = 'planer';
 function setMainView(v) {
@@ -747,6 +747,7 @@ function renderDashboard(){
       <div class="stat-card"><div class="stat-num" style="color:var(--chrzest)">${przedToba.length?zl(przedPoZadatkach):'—'}</div><div class="stat-lbl">Do zapłaty z niewykonanych</div>
         <div class="stat-sub">${przedToba.length?`${odm(przedToba.length,'zlecenie przed Tobą','zlecenia przed Tobą','zleceń przed Tobą')} · wartość umów ${zl(przedKontrakty)}${zrobDoZaplaty?` · zaległości z wykonanych ${zl(zrobDoZaplaty)}`:''}`:'nic nie czeka na wykonanie'}</div></div>
     </div>
+    <div id="fin-box"></div>
     <div class="charts-grid">
       <div class="chart-card chart-full"><div class="chart-title">Zlecenia per miesiąc</div><div class="chart-wrap"><canvas id="chart-monthly"></canvas></div></div>
       <div class="chart-card"><div class="chart-title">Kategorie zleceń</div><div class="chart-wrap"><canvas id="chart-cat"></canvas></div></div>
@@ -766,9 +767,9 @@ function renderDashboard(){
   `;
 
   // Chart defaults for dark mode
+  if(window.Chart){Chart.defaults.color='#999';Chart.defaults.borderColor='#2a2a2a';}
+  try{renderFinance(yearZ);}catch(e){console.error('finanse',e);}
   if(window.Chart){
-    Chart.defaults.color='#999';
-    Chart.defaults.borderColor='#2a2a2a';
 
     // Monthly events (grouped bar by category)
     const catKeys=Object.keys(CATS);
@@ -864,6 +865,322 @@ function renderDashboard(){
       tr.innerHTML=`<td colspan="5" style="text-align:center;color:var(--text3);padding:14px">Brak zakończonych edycji — uzupełnij pole "Edycja zakończona" w zleceniach</td>`;
       tbody.appendChild(tr);
     }
+  }
+}
+
+// ══ FINANSE: zestawienie KPiR z inFaktu + szacunek podatku rocznego ════════════
+// Dane kwotowe trzymamy tylko w pamięci urządzenia i w pliku synchronizacji na
+// Dysku Google (nigdy w kodzie aplikacji). Każdy rok osobno, nowszy zapis wygrywa.
+const PDFJS_URL='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const PDFJS_WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let finData={kpir:{},tax:{}};
+try{const f=JSON.parse(localStorage.getItem('foto_fin')||'null');if(f&&typeof f==='object')finData={kpir:f.kpir||{},tax:f.tax||{}};}catch(e){}
+function saveFin(sync=true){
+  localStorage.setItem('foto_fin',JSON.stringify(finData));
+  if(sync){markDirty();scheduleDriveSave();}
+}
+// scalanie z Dyskiem / kopią: {changed: coś przyszło, ahead: lokalnie jest nowsze}
+function mergeFin(remote){
+  let changed=false,ahead=false;
+  const R=(remote&&typeof remote==='object')?remote:{};
+  for(const sec of ['kpir','tax']){
+    const L=finData[sec]||(finData[sec]={}),RS=R[sec]||{};
+    for(const y of new Set([...Object.keys(L),...Object.keys(RS)])){
+      const a=L[y],b=RS[y];
+      if(b&&(!a||(b.updatedAt||0)>(a.updatedAt||0))){L[y]=b;changed=true;}
+      else if(a&&(!b||(a.updatedAt||0)>(b.updatedAt||0)))ahead=true;
+    }
+  }
+  if(changed)saveFin(false);
+  return {changed,ahead};
+}
+
+// ── odczyt zestawienia ──
+const FIN_MIES=['styczeń','luty','marzec','kwiecień','maj','czerwiec','lipiec','sierpień','wrzesień','październik','listopad','grudzień'];
+// Działa na tekście z PDF-a i na tekście wklejonym (wiersz w linii albo komórka w linii):
+// po nazwie miesiąca bierzemy 9 kolejnych kwot: (9)…(16) i dochód.
+function parseKpirText(txt){
+  // PDF-y potrafią rozbić polskie litery na osobne kawałki („Stycze ń”) — sklejamy je
+  const t=String(txt||'').normalize('NFC')
+    .replace(/([A-Za-ząćęłńóśźżĄĆĘŁŃÓŚŹŻ])[ \t]+(?=[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ])/g,'$1')
+    .replace(/([ąćęłńóśźżĄĆĘŁŃÓŚŹŻ])[ \t]+(?=[a-ząćęłńóśźż])/g,'$1');
+  const yr=(t.match(/za\s+rok\s+(20\d{2})/i)||[])[1]||(t.match(/(20\d{2})-\d{2}\s*[-–_]\s*20\d{2}/)||[])[1]||null;
+  const re=/(stycze[nń]|luty|marzec|kwiecie[nń]|maj|czerwiec|lipiec|sierpie[nń]|wrzesie[nń]|pa[zź]dziernik|listopad|grudzie[nń]|razem)|(-?\d+(?:[  ]\d{3})*,\d{2})(?!\d)/giu;
+  const norm=w=>w.toLowerCase().replace(/n$/,'ń').replace(/^pazd/,'paźd');
+  const toks=[];let m;
+  while((m=re.exec(t))){
+    if(m[1])toks.push({w:norm(m[1])});
+    else toks.push({n:Number(m[2].replace(/[  ]/g,'').replace(',','.'))});
+  }
+  const months={};let total=null;
+  for(let i=0;i<toks.length;i++){
+    if(!toks[i].w)continue;
+    const nums=[];let j=i+1;
+    while(j<toks.length&&toks[j].n!==undefined&&nums.length<9){nums.push(toks[j].n);j++;}
+    if(nums.length<9)continue;
+    const [p9,p10,p11,p12,p13,p14,p15,p16,d]=nums;
+    const row={p9,p10,p11,p12,p13,p14,p15,p16,d};
+    if(toks[i].w==='razem')total=row;
+    else{const mi=FIN_MIES.indexOf(toks[i].w)+1;if(mi>0)months[mi]=row;}
+    i=j-1;
+  }
+  // Tekst skopiowany z PDF-a bywa ułożony kolumnami — nazwy miesięcy nie stoją wtedy
+  // przy swoich kwotach. Plan B: kwoty po kolei w paczkach po 9 (każda musi się
+  // zgadzać rachunkowo), miesiące kolejno od tego, który stoi przed pierwszą kwotą.
+  const ok=r=>Math.abs(r.p9+r.p10-r.p11)<0.05&&Math.abs(r.p14+r.p15-r.p16)<0.05&&Math.abs(r.p11-r.p12-r.p13-r.p16-r.d)<0.05;
+  const fi=toks.findIndex(x=>x.n!==undefined);
+  if(fi>=0){
+    const nums=toks.filter(x=>x.n!==undefined).map(x=>x.n);
+    if(nums.length%9===0){
+      const ch=[];for(let i=0;i<nums.length;i+=9){const [p9,p10,p11,p12,p13,p14,p15,p16,d]=nums.slice(i,i+9);ch.push({p9,p10,p11,p12,p13,p14,p15,p16,d});}
+      if(ch.every(ok)){
+        let tot=null;
+        if(ch.length>1){const last=ch[ch.length-1],prev=ch.slice(0,-1);
+          if(Math.abs(prev.reduce((a,r)=>a+r.p11,0)-last.p11)<0.05&&Math.abs(prev.reduce((a,r)=>a+r.d,0)-last.d)<0.05){tot=last;ch.pop();}}
+        let start=1;for(let i=fi-1;i>=0;i--){if(toks[i].w&&toks[i].w!=='razem'){start=FIN_MIES.indexOf(toks[i].w)+1||1;break;}}
+        if(ch.length>Object.keys(months).length&&start+ch.length-1<=12){
+          const mm={};ch.forEach((r,i)=>mm[start+i]=r);
+          return {year:yr?Number(yr):null,months:mm,total:tot};
+        }
+      }
+    }
+  }
+  return {year:yr?Number(yr):null,months,total};
+}
+async function pdfToText(file){
+  await loadScript(PDFJS_URL,()=>!!window.pdfjsLib);
+  await loadScript(PDFJS_WORKER_URL,()=>!!window.pdfjsWorker);   // bez osobnego wątku — działa też offline
+  pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS_WORKER_URL;
+  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  let out='';
+  for(let p=1;p<=pdf.numPages;p++){
+    const tc=await (await pdf.getPage(p)).getTextContent();
+    const it=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],w:i.width||0})).sort((a,b)=>b.y-a.y);
+    const lines=[];
+    it.forEach(i=>{const l=lines[lines.length-1];if(l&&Math.abs(l.y-i.y)<=3)l.a.push(i);else lines.push({y:i.y,a:[i]});});
+    // kawałki stykające się ze sobą (np. „Stycze”+„ń”) łączymy bez odstępu
+    out+=lines.map(l=>{l.a.sort((a,b)=>a.x-b.x);let s='',end=null;
+      l.a.forEach(i=>{s+=(end!==null&&i.x-end>1.5?'  ':'')+i.s;end=i.x+i.w;});return s;}).join('\n')+'\n';
+  }
+  return out;
+}
+const finZl=n=>(Math.round((n||0)*100)/100).toLocaleString('pl',{minimumFractionDigits:2,maximumFractionDigits:2})+' zł';
+const finZl0=n=>Math.round(n||0).toLocaleString('pl')+' zł';
+async function finApplyParsed(res,src){
+  const ms=Object.keys(res.months).map(Number).sort((a,b)=>a-b);
+  if(!ms.length){
+    await uiAlert('Nie znalazłem tabeli „Zestawienie KPiR miesięcznie”.\n\nW inFakcie: Księgowość → Księga przychodów i rozchodów → zestawienie miesięczne → pobierz PDF. Możesz też otworzyć ten PDF, zaznaczyć wszystko, skopiować i użyć „Wklej tekst”.');
+    return false;
+  }
+  const year=res.year||dashYear;
+  const rows=ms.map(m=>res.months[m]);
+  const s=k=>rows.reduce((a,r)=>a+r[k],0);
+  const bad=ms.filter(m=>{const r=res.months[m];return Math.abs(r.p11-r.p12-r.p13-r.p16-r.d)>0.05;}).map(m=>MONTHS_PL[m-1]);
+  const sumBad=res.total&&(Math.abs(s('p11')-res.total.p11)>0.05||Math.abs(s('d')-res.total.d)>0.05);
+  const prev=finData.kpir[year];
+  const msg=`Zestawienie KPiR za ${year}: ${MONTHS_PL[ms[0]-1]} – ${MONTHS_PL[ms[ms.length-1]-1]} (${ms.length} mies.)\n\n`+
+    `Przychody: ${finZl(s('p11'))}\nWydatki: ${finZl(s('p12')+s('p13')+s('p16'))}\nDochód: ${finZl(s('d'))}`+
+    (bad.length?`\n\n⚠ Nie zgadza się dochód w: ${bad.join(', ')} — sprawdź plik.`:'')+
+    (sumBad?'\n\n⚠ Suma miesięcy różni się od wiersza „Razem” — możliwe, że czegoś nie odczytałem.':'')+
+    (prev&&!prev.deleted?`\n\nZastąpi wcześniej wczytane zestawienie za ${year}.`:'');
+  if(!await uiConfirm(msg,{ok:'Zapisz'}))return false;
+  finData.kpir[year]={months:res.months,src:src||'',importedAt:Date.now(),updatedAt:Date.now()};
+  saveFin();
+  dashYear=year;renderDashboard();
+  showDriveToast('✅ Wczytano zestawienie KPiR '+year);
+  return true;
+}
+function finImportPdf(){
+  const inp=document.createElement('input');inp.type='file';inp.accept='.pdf,application/pdf,.txt,.csv';
+  inp.onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;
+    try{
+      showDriveToast('📄 Czytam zestawienie…');
+      const isPdf=/\.pdf$/i.test(f.name)||f.type==='application/pdf';
+      const txt=isPdf?await pdfToText(f):await f.text();
+      await finApplyParsed(parseKpirText(txt+'\n'+f.name),f.name);
+    }catch(err){ uiAlert('Nie udało się odczytać pliku: '+err.message+'\n\nSpróbuj „Wklej tekst”: otwórz PDF, zaznacz wszystko, skopiuj i wklej.'); }
+  };
+  inp.click();
+}
+function finPaste(){
+  const ov=document.createElement('div');ov.className='ui-dlg-ov';
+  ov.innerHTML=`<div class="ui-dlg" style="max-width:560px"><div class="ui-dlg-msg">Otwórz PDF „Zestawienie KPiR miesięcznie”, zaznacz wszystko (Cmd+A), skopiuj (Cmd+C) i wklej poniżej.</div>
+    <textarea class="form-input" style="width:100%;height:200px;font-size:12px;font-family:monospace;margin-bottom:12px" placeholder="Wklej tutaj…"></textarea>
+    <div class="ui-dlg-btns"><button class="btn-ghost">Anuluj</button><button class="btn-primary">Wczytaj</button></div></div>`;
+  document.body.appendChild(ov);
+  const ta=ov.querySelector('textarea');setTimeout(()=>ta.focus(),30);
+  const [c,o]=ov.querySelectorAll('button');
+  c.onclick=()=>ov.remove();
+  o.onclick=async()=>{const t=ta.value;ov.remove();await finApplyParsed(parseKpirText(t),'wklejony tekst');};
+}
+async function finDeleteYear(y){
+  if(!await uiConfirm(`Usunąć wczytane zestawienie KPiR za ${y}?\n(Dane w inFakcie zostają bez zmian, zawsze możesz wczytać je ponownie.)`,{ok:'Usuń'}))return;
+  finData.kpir[y]={deleted:true,updatedAt:Date.now()};saveFin();renderDashboard();
+}
+function finKpir(y){
+  const k=finData.kpir[y];if(!k||k.deleted||!k.months)return null;
+  const ms=Object.keys(k.months).map(Number).filter(m=>m>=1&&m<=12).sort((a,b)=>a-b);
+  if(!ms.length)return null;
+  const r=m=>k.months[m];
+  const wyd=m=>(r(m).p12||0)+(r(m).p13||0)+(r(m).p16||0);
+  return {...k,ms,r,wyd,sumP:ms.reduce((s,m)=>s+(r(m).p11||0),0),sumW:ms.reduce((s,m)=>s+wyd(m),0),sumD:ms.reduce((s,m)=>s+(r(m).d||0),0)};
+}
+
+// ── podatek (skala) ──
+// Progi i kwota zmniejszająca obowiązujące od 2022 r. (sprawdź, czy się nie zmieniły w danym roku).
+const PIT_SKALA={prog:120000,niz:0.12,wyz:0.32,zmn:3600};
+function pitSkala(base){
+  base=Math.round(Math.max(0,base));
+  const t=base<=PIT_SKALA.prog?base*PIT_SKALA.niz-PIT_SKALA.zmn:PIT_SKALA.prog*PIT_SKALA.niz-PIT_SKALA.zmn+(base-PIT_SKALA.prog)*PIT_SKALA.wyz;
+  return Math.max(0,Math.round(t));
+}
+const FIN_TAX_DEF={tryb:'szybki',dgGr:0,dgSpol:0,dgZal:0,ulgi:0,uopP:0,uopK:3000,uopS:0,uopZal:0,wsp:true,zP:0,zK:3000,zS:0,zZal:0};
+function finTaxIn(y){ return Object.assign({},FIN_TAX_DEF,finData.tax[y]||{}); }
+function finTaxCalc(y){
+  const k=finKpir(y),T=finTaxIn(y),N=v=>Number(v)||0;
+  const dgDoch=(k?k.sumD:0)+(k&&k.ms.includes(12)?0:N(T.dgGr));
+  const dg=Math.max(0,dgDoch);
+  if(T.tryb==='szybki'){
+    // etat i kwotę zmniejszającą (PIT-2) rozlicza pracodawca → dochód z działalności płaci 12%
+    const pod=Math.max(0,Math.round(Math.max(0,dg-N(T.dgSpol))*PIT_SKALA.niz)-N(T.ulgi));
+    return {tryb:'szybki',dgDoch,podatek:pod,podDG:pod,zaliczki:N(T.dgZal),wynik:pod-N(T.dgZal)};
+  }
+  const uop=Math.max(0,N(T.uopP)-N(T.uopK)-N(T.uopS));
+  const zona=T.wsp?Math.max(0,N(T.zP)-N(T.zK)-N(T.zS)):0;
+  const calc=dgx=>{
+    const A=Math.max(0,uop+dgx-N(T.dgSpol));
+    const p=T.wsp?2*pitSkala((A+zona)/2):pitSkala(A);
+    return {A,p:Math.max(0,p-N(T.ulgi))};
+  };
+  const z=calc(dg),bez=calc(0);
+  const zaliczki=N(T.uopZal)+N(T.dgZal)+(T.wsp?N(T.zZal):0);
+  const osobno=T.wsp?Math.max(0,pitSkala(z.A)+pitSkala(zona)-N(T.ulgi)):null;
+  return {tryb:'pelny',dgDoch,uop,zona,dochodA:z.A,podatek:z.p,podDG:z.p-bez.p,zaliczki,wynik:z.p-zaliczki,osobno,
+          prog:T.wsp?(z.A+zona)/2>PIT_SKALA.prog:z.A>PIT_SKALA.prog,dzieckoLimit:(z.A+zona)>112000};
+}
+let _finTaxT=null;
+function finTaxSet(el){
+  const y=dashYear,k=el.dataset.fk;
+  const T=finData.tax[y]=Object.assign({},FIN_TAX_DEF,finData.tax[y]||{});
+  T[k]=el.type==='checkbox'?el.checked:(el.dataset.str?el.value:Number(String(el.value).replace(/\s/g,'').replace(',','.'))||0);
+  T.updatedAt=Date.now();
+  localStorage.setItem('foto_fin',JSON.stringify(finData));
+  clearTimeout(_finTaxT);_finTaxT=setTimeout(()=>saveFin(),1500);
+  if(el.type==='checkbox'||el.dataset.str)renderFinTax();else renderFinTaxResult();
+}
+function finTaxMode(m){
+  const y=dashYear;finData.tax[y]=Object.assign({},FIN_TAX_DEF,finData.tax[y]||{},{tryb:m,updatedAt:Date.now()});
+  saveFin();renderFinTax();
+}
+function finField(T,k,label,hint){
+  const v=T[k]?String(T[k]).replace('.',','):'';
+  return `<div class="fin-f"><label>${label}</label><input class="form-input" inputmode="decimal" data-fk="${k}" value="${esc(v)}" placeholder="0" oninput="finTaxSet(this)">${hint?`<div class="fin-hint">${hint}</div>`:''}</div>`;
+}
+function renderFinTax(){
+  const box=document.getElementById('fin-tax');if(!box)return;
+  const y=dashYear,T=finTaxIn(y),k=finKpir(y);
+  const brakGr=k&&!k.ms.includes(12);
+  const wspolne=`<div class="fin-f"><label>Działalność</label></div>`;
+  box.innerHTML=`
+    <div class="fin-head"><div class="chart-title" style="margin:0">🧾 Podatek za ${y} — szacunek dopłaty</div>
+      <div class="fin-mode">
+        <button class="${T.tryb==='szybki'?'on':''}" onclick="finTaxMode('szybki')">Szybki</button>
+        <button class="${T.tryb==='pelny'?'on':''}" onclick="finTaxMode('pelny')">Pełny (PIT-11)</button>
+      </div></div>
+    <div class="fin-sub">${T.tryb==='szybki'
+      ?'Etat i kwotę wolną (PIT-2) rozlicza pracodawca, więc cały dochód z działalności płaci 12%. Wystarczy, gdy łączny dochód jest wyraźnie poniżej progu 120 000 zł.'
+      :'Pełne rozliczenie na skali: etat + działalność (+ żona przy wspólnym rozliczeniu), od tego odejmujemy zaliczki pobrane w roku. Dane z PIT-11 (albo suma z pasków, zanim przyjdzie PIT-11).'}</div>
+    <div class="fin-sec">Działalność</div>
+    <div class="fin-grid">
+      <div class="fin-f"><label>Dochód z KPiR ${k?`(${MONTHS_SHORT[k.ms[0]-1]}–${MONTHS_SHORT[k.ms[k.ms.length-1]-1]})`:''}</label><div class="fin-ro">${k?finZl(k.sumD):'— wczytaj zestawienie'}</div></div>
+      ${brakGr?finField(T,'dgGr','Dochód za brakujące miesiące (szacunek)','np. grudzień, zanim będzie w KPiR; koszty wpisz z minusem'):''}
+      ${finField(T,'dgZal','Zaliczki PIT z działalności zapłacone w roku','inFakt → Księgowość → Podatki')}
+      ${finField(T,'dgSpol','Składki społeczne ZUS z działalności','0, jeśli etat zwalnia Cię ze społecznych')}
+      ${finField(T,'ulgi','Ulgi odliczane od podatku','np. na dziecko: 1 112,04 zł (przy 1 dziecku limit dochodu 112 000 zł)')}
+    </div>
+    ${T.tryb==='pelny'?`
+    <div class="fin-sec">Etat — Ty (PIT-11)</div>
+    <div class="fin-grid">
+      ${finField(T,'uopP','Przychód (brutto)')}
+      ${finField(T,'uopK','Koszty uzyskania','standardowo 3 000 zł (250 zł × 12)')}
+      ${finField(T,'uopS','Składki społeczne','ok. 13,71% brutto')}
+      ${finField(T,'uopZal','Zaliczka pobrana przez pracodawcę')}
+    </div>
+    <label class="fin-chk"><input type="checkbox" data-fk="wsp" ${T.wsp?'checked':''} onchange="finTaxSet(this)"> Wspólne rozliczenie z żoną</label>
+    ${T.wsp?`<div class="fin-grid">
+      ${finField(T,'zP','Żona — przychód (brutto)')}
+      ${finField(T,'zK','Żona — koszty uzyskania','standardowo 3 000 zł')}
+      ${finField(T,'zS','Żona — składki społeczne','ok. 13,71% brutto')}
+      ${finField(T,'zZal','Żona — zaliczka pobrana')}
+    </div>`:''}`:''}
+    <div id="fin-tax-res"></div>
+    <div class="fin-note">Szacunek wg skali: 12% do 120 000 zł, 32% powyżej, kwota zmniejszająca 3 600 zł. Nie uwzględnia innych dochodów ani odliczeń od dochodu (np. IKZE, darowizny). To nie jest porada podatkowa — ostateczną kwotę sprawdź w zeznaniu.</div>`;
+  renderFinTaxResult();
+}
+function renderFinTaxResult(){
+  const el=document.getElementById('fin-tax-res');if(!el)return;
+  const y=dashYear,r=finTaxCalc(y);
+  const dop=r.wynik>=0;
+  const lines=r.tryb==='szybki'
+    ?[['Dochód z działalności',finZl(r.dgDoch)],['Podatek 12% (po ulgach)',finZl0(r.podatek)],['Zaliczki z działalności',(r.zaliczki?'− ':'')+finZl0(r.zaliczki)]]
+    :[['Dochód z etatu',finZl0(r.uop)],['Dochód z działalności',finZl0(r.dgDoch)],...(finTaxIn(y).wsp?[['Dochód żony',finZl0(r.zona)]]:[]),
+      ['Podatek należny (po ulgach)',finZl0(r.podatek)],['w tym przez działalność',finZl0(r.podDG)],['Zaliczki pobrane w roku','− '+finZl0(r.zaliczki)]];
+  const zdrow=y===2026&&r.dgDoch>0?`<div class="fin-hint" style="margin-top:6px">Składka zdrowotna z działalności: 9% dochodu = ${finZl0(r.dgDoch*0.09)} za rok. Jeśli zapłacone składki minimalne były wyższe — nic nie dopłacasz (nadwyżka nie wraca).</div>`:'';
+  el.innerHTML=`<div class="fin-res">
+    <div class="fin-res-tbl">${lines.map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+    <div class="fin-res-big ${dop?'dop':'zwr'}"><div>${dop?'Do dopłaty':'Zwrot'}</div><b>${finZl0(Math.abs(r.wynik))}</b><small>termin: 30 kwietnia ${y+1}</small></div>
+  </div>${r.tryb==='pelny'&&r.prog?'<div class="fin-warn">⚠ Przekroczony próg 120 000 zł — część dochodu płaci 32%.</div>':''}
+  ${r.tryb==='pelny'&&r.osobno!==null&&Math.abs(r.osobno-r.podatek)>=10?`<div class="fin-hint">Osobne rozliczenie: ${finZl0(r.osobno)} podatku (${r.osobno>r.podatek?'wspólne korzystniejsze o '+finZl0(r.osobno-r.podatek):'osobno korzystniej o '+finZl0(r.podatek-r.osobno)}).</div>`:''}
+  ${r.tryb==='pelny'&&r.dzieckoLimit&&Number(finTaxIn(y).ulgi)>0?'<div class="fin-hint">Uwaga: przy jednym dziecku ulga przysługuje tylko przy dochodzie małżonków do 112 000 zł.</div>':''}
+  ${zdrow}`;
+}
+
+// ── karta w Dashboardzie ──
+function renderFinance(yearZ){
+  const box=document.getElementById('fin-box');if(!box)return;
+  const y=dashYear,k=finKpir(y);
+  if(!k){
+    box.innerHTML=`<div class="chart-card fin-card"><div class="chart-title">💼 Finanse z księgowości ${y}</div>
+      <div class="fin-sub">Wczytaj z inFaktu „Zestawienie KPiR miesięcznie” (PDF) — zobaczysz tu przychody, koszty i dochód z faktur oraz szacunek podatku do dopłaty na koniec roku.<br><span style="color:var(--text3)">inFakt → Księgowość → Księga przychodów i rozchodów → zestawienie miesięczne → PDF</span></div>
+      <div class="fin-btns"><button class="btn-primary" onclick="finImportPdf()">📄 Wczytaj PDF z inFaktu</button><button class="btn-ghost" onclick="finPaste()">📋 Wklej tekst</button></div></div>`;
+    return;
+  }
+  const plan=Array(12).fill(0);
+  (yearZ||[]).forEach(z=>{const t=zTotal(z);if(t&&z.date)plan[Number(z.date.slice(5,7))-1]+=t;});
+  const planSum=k.ms.reduce((s,m)=>s+plan[m-1],0);
+  const best=k.ms.reduce((b,m)=>k.r(m).p11>k.r(b).p11?m:b,k.ms[0]);
+  const rent=k.sumP?Math.round(k.sumD/k.sumP*100):0;
+  let nar=0;
+  const rows=k.ms.map(m=>{const r=k.r(m);nar+=r.d;return `<tr><td>${MONTHS_PL[m-1]}</td><td>${finZl(r.p11)}</td><td>${finZl(k.wyd(m))}</td><td class="${r.d<0?'neg':''}">${finZl(r.d)}</td><td>${finZl(nar)}</td><td>${plan[m-1]?finZl0(plan[m-1]):'—'}</td></tr>`;}).join('');
+  const kiedy=k.importedAt?new Date(k.importedAt).toLocaleDateString('pl'):'';
+  box.innerHTML=`<div class="chart-card fin-card">
+    <div class="fin-head"><div class="chart-title" style="margin:0">💼 Finanse z księgowości ${y} <span class="fin-src">${MONTHS_SHORT[k.ms[0]-1]}–${MONTHS_SHORT[k.ms[k.ms.length-1]-1]} · wczytane ${kiedy}</span></div>
+      <div class="fin-btns" style="margin:0"><button class="btn-ghost" onclick="finImportPdf()">📄 Wczytaj nowsze</button><button class="btn-ghost" onclick="finPaste()">📋 Wklej</button><button class="btn-ghost" onclick="finDeleteYear(${y})">🗑</button></div></div>
+    <div class="stat-grid" style="margin:12px 0">
+      <div class="stat-card"><div class="stat-num" style="color:#4ade80">${finZl0(k.sumP)}</div><div class="stat-lbl">Przychód z faktur</div><div class="stat-sub">śr. ${finZl0(k.sumP/k.ms.length)} / mies. · najlepszy: ${MONTHS_PL[best-1].toLowerCase()}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:#f87171">${finZl0(k.sumW)}</div><div class="stat-lbl">Wydatki (koszty)</div><div class="stat-sub">towary i materiały ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p12+k.r(m).p13,0))} · pozostałe ${finZl0(k.ms.reduce((s,m)=>s+k.r(m).p16,0))}</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:var(--sesja)">${finZl0(k.sumD)}</div><div class="stat-lbl">Dochód</div><div class="stat-sub">${rent}% przychodu zostaje jako dochód</div></div>
+      <div class="stat-card"><div class="stat-num" style="color:var(--text2)">${finZl0(planSum)}</div><div class="stat-lbl">Wg planera (te same miesiące)</div><div class="stat-sub">wartość zleceń wg daty wydarzenia · różnica ${finZl0(planSum-k.sumP)}</div></div>
+    </div>
+    <div class="chart-wrap" style="height:230px"><canvas id="chart-kpir"></canvas></div>
+    <div class="fin-tbl-wrap"><table class="edit-table fin-tbl"><thead><tr><th>Miesiąc</th><th>Przychód</th><th>Wydatki</th><th>Dochód</th><th>Narastająco</th><th>Planer</th></tr></thead>
+      <tbody>${rows}<tr class="fin-sum"><td>Razem</td><td>${finZl(k.sumP)}</td><td>${finZl(k.sumW)}</td><td>${finZl(k.sumD)}</td><td></td><td>${finZl0(planSum)}</td></tr></tbody></table></div>
+  </div>
+  <div class="chart-card fin-card" id="fin-tax"></div>`;
+  renderFinTax();
+  if(window.Chart){
+    let acc=0;const narD=k.ms.map(m=>(acc+=k.r(m).d));
+    const ctx=document.getElementById('chart-kpir');
+    if(ctx)chartInstances.push(new Chart(ctx,{
+      data:{labels:k.ms.map(m=>MONTHS_SHORT[m-1]),datasets:[
+        {type:'bar',label:'Przychód',data:k.ms.map(m=>k.r(m).p11),backgroundColor:'#4ade80aa',borderRadius:3,order:2},
+        {type:'bar',label:'Wydatki',data:k.ms.map(m=>k.wyd(m)),backgroundColor:'#f87171aa',borderRadius:3,order:2},
+        {type:'line',label:'Dochód narastająco',data:narD,borderColor:'#fbbf24',backgroundColor:'#fbbf24',tension:.25,pointRadius:3,order:1}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,labels:{boxWidth:12,font:{size:11}}},
+        tooltip:{callbacks:{label:c=>c.dataset.label+': '+finZl(c.parsed.y)}}},
+        scales:{x:{grid:{color:'#2a2a2a'}},y:{grid:{color:'#2a2a2a'},ticks:{callback:v=>v?v.toLocaleString('pl'):0}}}}
+    }));
   }
 }
 

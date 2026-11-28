@@ -1,5 +1,5 @@
-// FotoPlaner 1.20 — fp-4-sync.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-4-sync.js',v:'1.20'});
+// FotoPlaner 1.21 — fp-4-sync.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-4-sync.js',v:'1.21'});
 // ══ GOOGLE DRIVE SYNC (#18) ════════════════════════════════════════════════
 let gdriveToken=null,gdriveFileId=null,tokenClient=null,pendingDriveAction=null;
 let tokenExpiresAt=0,tokenResolve=null,tokenRefreshInFlight=null,silentStart=false;
@@ -207,7 +207,7 @@ async function gdriveSave(){
   try{
     await findDriveFile();
     const savedAt=Date.now();
-    const content=JSON.stringify({zlecenia,cols,deleted:deletedIds,todos,todosDeleted,editArchive,trash,...settingsPayload(),exported:new Date(savedAt).toISOString(),savedAt,savedBy:{id:deviceId(),name:deviceName()},version:7},null,2);
+    const content=JSON.stringify({zlecenia,cols,deleted:deletedIds,todos,todosDeleted,editArchive,trash,fin:finData,...settingsPayload(),exported:new Date(savedAt).toISOString(),savedAt,savedBy:{id:deviceId(),name:deviceName()},version:7},null,2);
     const bnd='---fotoplaner---boundary---';
     const method=gdriveFileId?'PATCH':'POST';
     const metaObj=gdriveFileId?{name:GDRIVE_FNAME}:{name:GDRIVE_FNAME,parents:['appDataFolder']};
@@ -307,7 +307,7 @@ async function gdriveLoad(){
     todos=mergeTodosByNewest(todos,data.todos||[],new Set(todosDeleted)).list;
     localStorage.setItem('foto_todos',JSON.stringify(todos));
     mergeEditArchive(data.editArchive||[]);   // historia obróbki — zawsze suma zbiorów
-    mergeTrash(data.trash||[]);mergeOffers(data.offers||[]);
+    mergeTrash(data.trash||[]);mergeOffers(data.offers||[]);mergeFin(data.fin);
     if(applySettings(data,!doMerge)) refreshAllDeadlines();   // ustawienia: nowsze wygrywają
     migratePackageFormat();migrateDropRedundantTasks();migrateAddons();
     save();renderAll();
@@ -360,7 +360,8 @@ async function gdriveAutoSync(opts={}){
     mergeEditArchive(data.editArchive||[]);
     const trashAhead=trash.some(t=>{const r=(data.trash||[]).find(x=>x.id===t.id);return !r||trashStamp(t)>trashStamp(r);});
     mergeTrash(data.trash||[]);
-    const offersAheadFlag=false;               // oferty mają własny plik — patrz ofDriveSync()
+    const finM=mergeFin(data.fin);
+    const offersAheadFlag=finM.ahead;            // (oferty mają własny plik — patrz ofDriveSync(); tu: finanse)               // oferty mają własny plik — patrz ofDriveSync()
     if(Array.isArray(data.offers)&&data.offers.length)mergeOffers(data.offers);   // stare wersje aplikacji
     const localSettingsNewer=Number(settingsAt||0)>Number(data.settingsAt||0);
     const ustZmienione=applySettings(data);
@@ -370,8 +371,8 @@ async function gdriveAutoSync(opts={}){
     if(zlecenia.length>0&&(syncDirty||ahead||trashAhead||offersAheadFlag||localSettingsNewer||(todos.length!==(data.todos||[]).length)))await gdriveSave();
     const kto=data.savedBy?.name&&!fromMe?` z: ${data.savedBy.name}`:'';
     const kiedy=remoteAt?' ('+new Date(remoteAt).toLocaleString('pl',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+')':'';
-    if(added||updated||removed||tm.added||ustZmienione)
-      showDriveToast(`⬇ Pobrano zmiany${kto}${kiedy}:${added?' +'+added+' nowych':''}${updated?' '+updated+' zaktualizowanych':''}${removed?' '+removed+' usuniętych':''}${tm.added?' +'+tm.added+' zadań':''}${ustZmienione?' ustawienia':''}`);
+    if(added||updated||removed||tm.added||ustZmienione||finM.changed)
+      showDriveToast(`⬇ Pobrano zmiany${kto}${kiedy}:${added?' +'+added+' nowych':''}${updated?' '+updated+' zaktualizowanych':''}${removed?' '+removed+' usuniętych':''}${tm.added?' +'+tm.added+' zadań':''}${ustZmienione?' ustawienia':''}${finM.changed?' finanse':''}`);
     else if(!opts.quiet) showDriveToast('✓ Dane aktualne');
     const lastRec=Number(localStorage.getItem('foto_gcal_check')||0);
     if(Date.now()-lastRec>20*3600*1000){

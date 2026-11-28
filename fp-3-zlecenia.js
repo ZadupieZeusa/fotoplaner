@@ -1,5 +1,5 @@
-// FotoPlaner 1.20 — fp-3-zlecenia.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.20'});
+// FotoPlaner 1.21 — fp-3-zlecenia.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-3-zlecenia.js',v:'1.21'});
 // ══ ADD/EDIT MODAL ════════════════════════════════════════════════════════
 let editingId=null,selCat=null,selStatus=null,selPkg=null;
 let formTasks=[];                // [{id,label,done}] — pełna lista zadań w formularzu
@@ -1001,7 +1001,7 @@ function fireNotifications(){
 
 // ══ EXPORT / IMPORT ════════════════════════════════════════════════════════
 function exportData(){
-  const data={zlecenia,cols,todos,todosDeleted,editArchive,trash,offers,deleted:deletedIds,...settingsPayload(),exported:new Date().toISOString(),version:7};
+  const data={zlecenia,cols,todos,todosDeleted,editArchive,trash,offers,fin:finData,deleted:deletedIds,...settingsPayload(),exported:new Date().toISOString(),version:7};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');a.href=url;a.download=`fotoplaner-${todayISO()}.json`;a.click();URL.revokeObjectURL(url);
@@ -1023,7 +1023,7 @@ async function importData(){
           todos=mergeTodosByNewest(todos,data.todos,new Set(todosDeleted)).list;
           localStorage.setItem('foto_todos',JSON.stringify(todos));
         }
-        mergeEditArchive(data.editArchive||[]);mergeTrash(data.trash||[]);mergeOffers(data.offers||[]);
+        mergeEditArchive(data.editArchive||[]);mergeTrash(data.trash||[]);mergeOffers(data.offers||[]);mergeFin(data.fin);
         if(applySettings(data,true)) refreshAllDeadlines();   // ustawienia z kopii
         syncSignatures();
         save();saveCols();renderAll();

@@ -1,5 +1,5 @@
-// FotoPlaner 1.20 — fp-5-oferty.js
-window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-5-oferty.js',v:'1.20'});
+// FotoPlaner 1.21 — fp-5-oferty.js
+window.FP_PARTS=(window.FP_PARTS||[]).concat({f:'fp-5-oferty.js',v:'1.21'});
 // ══ OFERTY — edytor ══════════════════════════════════════════════════════════
 // Oferta = strona A4 (595×842 pt) z elementami: tekst, zdjęcie, prostokąt, linia.
 // Treść ofert jedzie w pliku synchronizacji na Dysku Google; zdjęcia to osobne
